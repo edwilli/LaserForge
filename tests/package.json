@@ -1,0 +1,13 @@
+{
+  "name": "laserforge-tests",
+  "private": true,
+  "description": "Automated browser tests for LaserForge, run against a simulated GRBL laser",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.47.2"
+  }
+}
