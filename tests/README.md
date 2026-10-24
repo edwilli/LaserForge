@@ -1,0 +1,58 @@
+# LaserForge tests
+
+These tests drive the real app in a headless Chrome against a **simulated GRBL laser**, so they never
+move or fire the Falcon. Run them after changing anything in `laserforge.html` or `laserforge_server.py`.
+
+## What's here
+
+| File | What it checks |
+|---|---|
+| `grblsim.py` | A small GRBL 1.1 simulator on a pseudo-terminal: 15-move planner, flow control, feed hold, soft reset, homing, Alarm lock, and `ALARM:1` on demand (send it `SIGUSR1`). |
+| `helpers.js` | Shared test code: start the simulator, open the app with the internet blocked, draw shapes, connect, and an in-page GRBL for **Browser USB** mode. |
+| `specs/offline-and-editor.spec.js` | The app loads and renders text with **no internet** (libraries and fonts from `vendor/`); the server won't serve anything outside `vendor/`; shapes, passes, job order, tabs and undo. |
+| `specs/alarm.spec.js` | An `ALARM` mid-job stops the job in both connection modes: nothing more is sent, the log explains it, Start stays locked until you home. |
+| `specs/jobs.spec.js` | **Next shape** in Browser USB mode; a server job survives the browser closing, and the reopened page can skip; **Save & stop for later** → power off → home → resume gives exactly the same moves as an uninterrupted run. |
+| `specs/project.spec.js` | Save a `.laserforge` project, reload, open it: same layers, same G-code; hidden layers aren't burned. |
+| `test_server.py` | Server checks without a browser: host-header check, `vendor/` paths, JSON-only POSTs, and the `--lan` access code (login page, cookie, wrong-code lockout, this computer never locked out). |
+
+## Running them
+
+You need Python 3, Node.js 18 or newer, and a POSIX system for the simulator's pseudo-terminal:
+**Linux, macOS, or WSL on Windows** (plain Windows can't run `grblsim.py`). `pyserial` must be
+installed (`pip install pyserial`), because the server talks to the simulator through it.
+
+```bash
+cd tests
+npm install                      # once
+npx playwright install chromium  # once, downloads the test browser
+npm test                         # the browser tests (about 3 minutes)
+python3 -m unittest test_server  # the server tests (a few seconds)
+```
+
+The browser tests start their own server on port **8766** with its data in `tests/.work/`, so they
+never touch the LaserForge you normally run on 8765 or your material library. The save-and-resume
+test starts and stops another server on 8767. The server tests use 8768 and 8769.
+
+Useful extras:
+
+- `npx playwright test alarm` runs just one file; `-g "Next shape"` runs tests whose name matches.
+- `npm run test:headed` shows the browser while it runs.
+- After a failure, `npm run report` opens a report with a step-by-step trace of what the page did.
+- `CHROMIUM_PATH=/path/to/chrome npm test` uses a Chrome you already have instead of Playwright's.
+- `PYTHON=python npm test` if your Python 3 isn't called `python3`.
+
+The LAN tests in `test_server.py` connect to this computer's own network address. They're skipped
+when the computer has no network address.
+
+## Using the simulator by hand
+
+```bash
+python3 tests/grblsim.py /tmp/port.txt /tmp/moves.log 0.2
+cat /tmp/port.txt          # e.g. /dev/pts/4: type this into LaserForge's port box ("Through the server")
+kill -USR1 <pid>           # trip a hard-limit alarm mid-job
+```
+
+The third argument scales move times (0.2 = five times faster than the real machine; 0 = every
+move takes 12 ms). Add `alarm` as a fourth argument to start locked, like a GRBL with homing enabled.
+`moves.log` lists every move the "machine" finished, plus `<RESET>`, `<HOMED>`, `<ALARM:n>` and
+`<REJECTED>` markers.
