@@ -7,15 +7,21 @@ server streams the G-code, so a job keeps running if the browser closes or crash
 
     pip install pyserial            (once; needed for the server to drive the laser)
     python laserforge_server.py
-    python laserforge_server.py --lan   (also reachable from other computers on your network)
+    python laserforge_server.py --lan   (also reachable from other computers on your network;
+                                         they must enter the access code printed at startup)
+    python laserforge_server.py --lan --code=MYCODE   (choose the access code yourself)
     python laserforge_server.py --plain (simple text output instead of the live dashboard)
+    python laserforge_server.py --port=8766 --data=some/folder   (other port; library elsewhere)
 
-Keep laserforge.html in the same folder as this script.
+Keep laserforge.html and the vendor/ folder in the same folder as this script.
 """
+import hashlib
+import hmac
 import json
 import math
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -25,15 +31,90 @@ import webbrowser
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, unquote
 
-VERSION = "0.20"   # matches APP_VERSION in laserforge.html
+VERSION = "0.21"   # matches APP_VERSION in laserforge.html
+
+
+def arg_value(name, default=None):
+    """--name=value from the command line."""
+    return next((a.split("=", 1)[1] for a in sys.argv if a.startswith(f"--{name}=")), default)
+
+
 HERE = Path(__file__).resolve().parent
+DATA = Path(arg_value("data", HERE)).resolve()   # --data=DIR keeps the library and saved job elsewhere (the tests use this)
 APP = HERE / "laserforge.html"
-DB = HERE / "laserforge.db"
-SAVED = HERE / "laserforge_saved_job.json"   # a job stopped with "Save for later", resumable after a power-off
-HOST, PORT = "127.0.0.1", 8765
+DB = DATA / "laserforge.db"
+SAVED = DATA / "laserforge_saved_job.json"   # a job stopped with "Save for later", resumable after a power-off
+VENDOR = HERE / "vendor"                      # bundled React, htm, opentype.js and fonts (works offline)
+ACCESS = DATA / "laserforge_access.json"      # the --lan access code
+HOST, PORT = "127.0.0.1", int(arg_value("port", 8765))
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 LAN = "--lan" in sys.argv
+CONTENT_TYPES = {".js": "text/javascript; charset=utf-8", ".woff": "font/woff", ".woff2": "font/woff2",
+                 ".txt": "text/plain; charset=utf-8", ".css": "text/css; charset=utf-8"}
+
+
+# ---------------- LAN access code ----------------
+# Other computers on the network must enter a code before they can use LaserForge (the laser is
+# dangerous; anyone on the Wi-Fi shouldn't be able to fire it). This computer itself never needs it.
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O or 1/I, easy to read aloud
+COOKIE = "lf_access"
+
+
+def normalize_code(code):
+    return re.sub(r"[\s-]", "", str(code)).upper()
+
+
+def load_access():
+    """Returns (code, secret). --code=XYZ sets a new code; otherwise the saved one is reused, or one is made."""
+    data = {}
+    try:
+        data = json.loads(ACCESS.read_text())
+    except (OSError, ValueError):
+        pass
+    arg = arg_value("code")
+    code = data.get("code")
+    if arg is not None:
+        if len(normalize_code(arg)) < 4:
+            print("The access code must be at least 4 letters or digits.")
+            sys.exit(1)
+        code = arg.strip()
+    if not code:
+        raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+        code = raw[:4] + "-" + raw[4:]
+    secret = data.get("secret") or secrets.token_hex(32)
+    if data.get("code") != code or data.get("secret") != secret:
+        try:
+            ACCESS.parent.mkdir(parents=True, exist_ok=True)
+            ACCESS.write_text(json.dumps({"code": code, "secret": secret}, indent=1))
+        except OSError as e:
+            print(f"Couldn't save the access code to {ACCESS.name}: {e}")
+    return code, secret
+
+
+ACCESS_CODE, ACCESS_SECRET = load_access() if LAN else ("", "")
+# The cookie proves the code was entered; changing the code signs everyone out.
+ACCESS_TOKEN = hmac.new(ACCESS_SECRET.encode(), normalize_code(ACCESS_CODE).encode(), hashlib.sha256).hexdigest() if LAN else ""
+FAILED = {}                      # client IP -> recent failed-attempt times
+FAILED_LOCK = threading.Lock()
+MAX_TRIES, TRY_WINDOW = 5, 300   # 5 wrong codes per 5 minutes per computer
+
+LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>LaserForge</title>
+<style>
+:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#16181d;
+color:#e6e6e6;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+form{background:#20232a;border:1px solid #333842;border-radius:10px;padding:28px;width:min(340px,calc(100vw - 32px));box-sizing:border-box}
+h1{margin:0 0 4px;font-size:22px}h1 b{color:#ff8a3d}p{color:#9aa0aa;margin:0 0 18px;line-height:1.4}
+input{width:100%;box-sizing:border-box;padding:10px 12px;font:600 20px ui-monospace,monospace;letter-spacing:2px;
+text-transform:uppercase;background:#16181d;color:#fff;border:1px solid #444a55;border-radius:6px}
+button{margin-top:14px;width:100%;padding:10px;border:0;border-radius:6px;background:#ff8a3d;color:#111;font-weight:600;font-size:15px;cursor:pointer}
+.err{color:#ff6b6b;margin:12px 0 0}
+</style></head><body><form method="post" action="/login">
+<h1>Laser<b>Forge</b></h1><p>Enter the access code shown in the LaserForge window on the laser computer.</p>
+<input name="code" autocomplete="off" autofocus aria-label="Access code" placeholder="XXXX-XXXX">
+<button>Open LaserForge</button>{msg}</form></body></html>"""
 
 # Which settings each kind of preset stores (API name -> DB column).
 OPS = {
@@ -167,6 +248,16 @@ except ImportError:                    # the material library still works withou
     serial = None
     HAVE_SERIAL = False
 
+ALARMS = {  # GRBL 1.1 alarm codes, in plain words
+    "1": "Hard limit: the head hit a limit switch.",
+    "2": "Soft limit: a move would have gone outside the machine's travel.",
+    "3": "Reset while moving: the position may be lost.",
+    "4": "Probe failed.", "5": "Probe failed.",
+    "6": "Homing failed: it was reset during homing.",
+    "7": "Homing failed: a door was opened.",
+    "8": "Homing failed: it couldn't move off the limit switch.",
+    "9": "Homing failed: it didn't find the limit switch.",
+}
 RX_BUFFER = 127                        # GRBL's serial receive buffer (character-counting flow control)
 PLANNER_DEPTH = 15                     # moves GRBL keeps queued ahead of the one it is executing
 
@@ -240,6 +331,8 @@ class Machine:
         self.job = None
         self.paused = False
         self.skipping = False
+        self.gate = False          # True while a skip holds back new lines
+        self.ack_at = 0.0
         self.expect_reset = False
         self.reset_seen = False
         self.skip_alarm = None
@@ -412,15 +505,28 @@ class Machine:
                     self.stats["jobs"] += 1
                     self.add_log(f"Job finished ({fmt_time(time.time() - self.job['started'])}).", "sy")
                 return
-            if self.skipping and line.startswith("ALARM"):
-                self.skip_alarm = line
+            if line.startswith("ALARM"):
+                if self.skipping:
+                    self.skip_alarm = line
+                elif self.job and not self.job["done"] and not self.job["aborted"]:
+                    # GRBL now rejects everything; stop instead of streaming the rest into errors
+                    self.job["aborted"] = True
+                    self.queue.clear()
+                    self.paused = False
+                    code = line.split(":", 1)[1].strip() if ":" in line else ""
+                    self.add_log(f"{line}  {ALARMS.get(code, '')} The job was stopped. Check the machine, then press Home "
+                                 "before running anything else: the position can't be trusted after an alarm.", "er")
+                    return
             if line == "ok" or line.startswith("error"):
+                self.ack_at = time.time()
                 sent = self.inflight.popleft() if self.inflight else None
                 if sent:
                     self.used -= sent["len"]
                 if line.startswith("error"):
-                    self.add_log(f"{line}  ← {sent['text'] if sent else '?'}", "er")
-                    if sent and sent["job"] and self.job:
+                    stopped = sent and sent["job"] and self.job and self.job["aborted"]
+                    if not stopped:  # lines rejected after an alarm stopped the job aren't worth listing
+                        self.add_log(f"{line}  ← {sent['text'] if sent else '?'}", "er")
+                    if sent and sent["job"] and self.job and not stopped:
                         self.job["errors"] += 1
                 if sent and sent["job"] and self.job:
                     self.job["acked"] += 1
@@ -474,7 +580,7 @@ class Machine:
     # ----- streaming -----
     def _pump(self):
         with self.lock:
-            while self.queue:
+            while self.queue and not self.gate:
                 t = self.queue[0]
                 n = len(t["text"]) + 1
                 if self.used + n > RX_BUFFER and self.inflight:
@@ -536,7 +642,9 @@ class Machine:
             if self.paused:
                 self.rt(b"~"); self.paused = False   # it has to run to empty its buffer
             self.add_log("Saving for later: finishing the moves already sent to the laser…", "sy")
-            ok = self._wait(lambda: not self.inflight and bool(self.status) and self.status["state"].startswith("Idle"), 180)
+            ok = self._wait(lambda: j["aborted"] or (not self.inflight and bool(self.status) and self.status["state"].startswith("Idle")), 180)
+            if j["aborted"]:
+                raise RuntimeError("The job stopped (alarm or Stop) before it could be saved.")
             if not ok:
                 raise RuntimeError("The laser didn't finish its queued moves, so the job could not be saved. It is still running; use Stop if needed.")
             with self.lock:
@@ -653,9 +761,23 @@ class Machine:
             if not j or j["done"] or j["aborted"] or self.skipping or not j["segs"]:
                 return None
             self.skipping, self.skip_alarm = True, None
+            # Send nothing more until the skip is done: if GRBL's buffer ran dry for a moment it would
+            # report Idle, ignore the hold, and start moving again on the next line we sent.
+            self.gate = True
         try:
-            self.rt(b"!")
-            if not self._wait(lambda: bool(self.status) and re.match(r"^(Hold:0|Idle)", self.status["state"]), 8):
+            self.rt(b"!"); self.paused = True
+            t_hold = [time.time()]
+
+            def stopped():
+                st = (self.status or {}).get("state", "")
+                if st.startswith("Hold:0"):
+                    return True
+                if st.startswith("Idle") and not self.inflight and self.status_at > max(self.ack_at, t_hold[0]) + 0.05:
+                    return True   # buffer empty, nothing left to start it again
+                if st.startswith(("Run", "Jog")) and time.time() - t_hold[0] > 0.3:
+                    self.rt(b"!"); t_hold[0] = time.time()   # it was Idle when the hold arrived; hold again
+                return False
+            if not self._wait(stopped, 8):
                 raise RuntimeError("The laser did not come to a stop, so nothing was skipped. The job is paused; press Resume or Stop.")
             t0 = time.time()
             self._wait(lambda: self.status_at > t0 + 0.05, 1.5)
@@ -703,6 +825,7 @@ class Machine:
                 j["estTotal"] = j["estDone"] + sum(l.get("t", 0.0) for l in lines)
                 j["recent"].clear(); j["estLead"] = 0.0   # the reset emptied GRBL's planner
                 self.paused = False
+                self.gate = False
                 for l in lines:
                     self.queue.append({"text": l["text"], "job": True, "seg": l["seg"], "t": l.get("t", 0.0)})
                 self._pump()
@@ -715,6 +838,9 @@ class Machine:
         finally:
             self.skipping = False
             self.expect_reset = False
+            if self.gate:   # the skip failed: let the paused job carry on when Resume is pressed
+                self.gate = False
+                self._pump()
 
 
 def fmt_time(sec):
@@ -848,7 +974,8 @@ class Dashboard:
 
         L = []
         title = f" {C['b']}Laser{C['org']}Forge{C['rst']}{C['dim']} v{VERSION}{C['rst']} "
-        right = f" {self.url}  {time.strftime('%H:%M:%S')} "
+        lan = f"  LAN code {C['b']}{ACCESS_CODE}{C['rst']}" if LAN else ""
+        right = f" {self.url}{lan}  {time.strftime('%H:%M:%S')} "
         L.append("╭─" + title + "─" * max(1, W - 4 - vlen(title) - vlen(right)) + right + "─╮")
         row = lambda s: "│ " + fit(s, W - 4) + " │"
         sep = lambda name: "├─" + f" {C['dim']}{name}{C['rst']} " + "─" * max(1, W - 5 - len(name)) + "┤"
@@ -968,12 +1095,92 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def host_ok(self):
-        # Blocks other websites from reaching this server through DNS tricks (relaxed with --lan).
-        if LAN or self.headers.get("Host", "") in ALLOWED_HOSTS:
-            return True
-        self.send_json(403, {"error": "Forbidden host"})
+    def is_local(self):
+        ip = self.client_address[0]
+        return ip == "::1" or ip.startswith("127.") or ip.startswith("::ffff:127.")
+
+    def has_access_cookie(self):
+        for part in self.headers.get("Cookie", "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE and hmac.compare_digest(value, ACCESS_TOKEN):
+                return True
         return False
+
+    def host_ok(self):
+        """May this request use LaserForge? Sends the error (or the login page) itself when not."""
+        if self.is_local():
+            # Blocks other websites from reaching this server through DNS tricks.
+            if self.headers.get("Host", "") in ALLOWED_HOSTS:
+                return True
+            if not LAN:
+                self.send_json(403, {"error": "Forbidden host"})
+                return False
+            # In LAN mode someone on this computer may use its network name; treat them like a LAN visitor.
+        if LAN and self.has_access_cookie():
+            return True
+        if not LAN:
+            self.send_json(403, {"error": "Forbidden"})
+        elif self.command == "GET" and not self.path.startswith(("/api/", "/vendor/")):
+            self.send_login(401)
+        else:
+            self.send_json(401, {"error": "Enter the access code first: reload the page."})
+        return False
+
+    def send_login(self, code, message=""):
+        body = LOGIN_PAGE.replace("{msg}", f'<p class="err">{message}</p>' if message else "").encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def login(self):
+        ip = self.client_address[0]
+        now = time.time()
+        with FAILED_LOCK:
+            tries = FAILED[ip] = [t for t in FAILED.get(ip, []) if now - t < TRY_WINDOW]
+            locked = len(tries) >= MAX_TRIES
+        if locked:
+            wait = int(TRY_WINDOW - (now - tries[0])) // 60 + 1
+            return self.send_login(429, f"Too many wrong codes. Try again in about {wait} minute{'s' if wait != 1 else ''}.")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            form = parse_qs(self.rfile.read(min(length, 2000)).decode("utf-8", "replace"))
+        except ValueError:
+            form = {}
+        entered = normalize_code((form.get("code") or [""])[0])
+        if entered and hmac.compare_digest(entered.encode(), normalize_code(ACCESS_CODE).encode()):
+            with FAILED_LOCK:
+                FAILED.pop(ip, None)
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", f"{COOKIE}={ACCESS_TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        with FAILED_LOCK:
+            FAILED.setdefault(ip, []).append(now)
+        time.sleep(0.5)  # slows down guessing
+        self.send_login(401, "That code isn't right. Check the LaserForge window on the laser computer.")
+
+    def send_vendor(self, path):
+        """Serve a bundled library or font from vendor/, never anything outside it."""
+        root = VENDOR.resolve()
+        try:
+            target = (root / unquote(path[len("/vendor/"):])).resolve()
+        except (OSError, ValueError):
+            return self.send_json(404, {"error": "Not found"})
+        ctype = CONTENT_TYPES.get(target.suffix.lower())
+        if root not in target.parents or not ctype or not target.is_file():
+            return self.send_json(404, {"error": "Not found"})
+        body = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(body)
 
     def read_preset(self):
         """Parse and validate the JSON body. Returns the row dict, or None after sending an error."""
@@ -1015,6 +1222,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+        elif path.startswith("/vendor/"):
+            self.send_vendor(path)
         elif path == "/api/machine":
             MACHINE.viewers[(self.client_address[0], self.headers.get("User-Agent", ""))] = time.time()
             self.send_json(200, MACHINE.snapshot())
@@ -1095,6 +1304,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """Machine commands, or create/replace a preset with the same material + thickness + name."""
+        if LAN and self.path == "/login":
+            return self.login()
         if not self.host_ok():
             return
         if self.path.startswith("/api/machine/"):
@@ -1157,14 +1368,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200 if deleted else 404, {"deleted": deleted})
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # A browser tab closing mid-request is normal; don't print a traceback for it.
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main():
     if not APP.exists():
         print(f"Can't find {APP.name}. Put it in the same folder as this script: {HERE}")
         sys.exit(1)
+    DATA.mkdir(parents=True, exist_ok=True)
     init_db()
     try:
-        server = ThreadingHTTPServer(("0.0.0.0" if LAN else HOST, PORT), Handler)
-        server.daemon_threads = True
+        server = Server(("0.0.0.0" if LAN else HOST, PORT), Handler)
     except OSError:
         print(f"Port {PORT} is already in use. Is LaserForge already running in another window?")
         sys.exit(1)
@@ -1175,6 +1396,9 @@ def main():
     print("Open that address in Chrome or Edge. Press Ctrl+C here to stop.")
     if LAN:
         print(f"LAN mode: other computers can open http://<this computer's name>:{PORT}/")
+        print(f"          Access code for other computers: {ACCESS_CODE}   (change it with --code=NEWCODE)")
+    if not (VENDOR / "react.production.min.js").exists():
+        print(f"Note: the {VENDOR.name}/ folder is missing, so the page will need the internet to load its libraries.")
     print("Laser control by the server:", "ready" if HAVE_SERIAL else "not available (run: pip install pyserial)")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

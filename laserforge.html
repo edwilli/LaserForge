@@ -4,10 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LaserForge</title>
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<!-- Libraries are bundled in vendor/ so LaserForge works with no internet. If a file is missing
+     (for example the page was copied somewhere on its own), fall back to the public CDN. -->
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script src="vendor/htm.umd.js"></script>
+<script src="vendor/opentype.min.js"></script>
+<script>
+(function(){
+  var cdn=[['React','https://unpkg.com/react@18.3.1/umd/react.production.min.js'],
+           ['ReactDOM','https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js'],
+           ['htm','https://unpkg.com/htm@3.1.1/dist/htm.umd.js'],
+           ['opentype','https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js']];
+  cdn.forEach(function(c){ if(!window[c[0]]) document.write('<script src="'+c[1]+'"><\/script>'); });
+})();
+</script>
 <style>
 :root{
   --bg:#121418;--panel:#1a1d22;--panel2:#22262d;--line:#2e333b;--text:#e7e9ec;--muted:#959ca6;
@@ -164,7 +175,7 @@ const DEFAULTS={bedW:400,bedH:415,maxS:1000,origin:'bottom-left',baud:115200,ove
 function loadSettings(){try{return {...DEFAULTS,...JSON.parse(localStorage.getItem('laserforge.settings')||'{}')}}catch(e){return {...DEFAULTS}}}
 function saveSettings(s){try{localStorage.setItem('laserforge.settings',JSON.stringify(s))}catch(e){}}
 
-const APP_VERSION='0.20'; // bump with every release; the server reports its own version too
+const APP_VERSION='0.21'; // bump with every release; the server reports its own version too
 let nextId=1;
 const f3=n=>{const r=Math.round(n*1000)/1000;return (Object.is(r,-0)?0:r).toString()};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -336,7 +347,8 @@ function scanFill(polys,interval){
   return rows;
 }
 /* ---------------- Drawing & text ---------------- */
-const FONT_CDN='https://cdn.jsdelivr.net/npm/@fontsource/';
+const FONT_LOCAL='vendor/fonts/';                              // bundled copies (work offline)
+const FONT_CDN='https://cdn.jsdelivr.net/npm/@fontsource/';  // fallback if the bundled file can't be read
 const FONTS=[
   ['roboto','Roboto','roboto','400'],['roboto-bold','Roboto Bold','roboto','700'],
   ['roboto-slab','Roboto Slab','roboto-slab','400'],['roboto-mono','Roboto Mono','roboto-mono','400'],
@@ -344,7 +356,7 @@ const FONTS=[
   ['cinzel','Cinzel','cinzel','400'],['cinzel-bold','Cinzel Bold','cinzel','700'],
   ['playfair','Playfair Display','playfair-display','400'],['black-ops','Black Ops One','black-ops-one','400'],
   ['pacifico','Pacifico','pacifico','400'],['great-vibes','Great Vibes','great-vibes','400'],
-].map(([key,name,pkg,w])=>({key,name,url:`${FONT_CDN}${pkg}@5.2.5/files/${pkg}-latin-${w}-normal.woff`}));
+].map(([key,name,pkg,w])=>({key,name,local:`${FONT_LOCAL}${pkg}-latin-${w}-normal.woff`,url:`${FONT_CDN}${pkg}@5.2.5/files/${pkg}-latin-${w}-normal.woff`}));
 const fontCache=new Map(); // key -> Promise<opentype.Font>
 function loadFont(key){
   if(fontCache.has(key)) return fontCache.get(key);
@@ -352,7 +364,9 @@ function loadFont(key){
   if(!f) return Promise.reject(new Error('That font file is no longer loaded. Load it again or pick another font.'));
   const pr=(async()=>{
     if(!window.opentype) throw new Error('The font engine did not load. Check your internet connection and reload.');
-    const r=await fetch(f.url); if(!r.ok) throw new Error(`Could not download the ${f.name} font (${r.status}).`);
+    let r=null; try{r=await fetch(f.local); if(!r.ok) r=null}catch(e){r=null}
+    if(!r){ r=await fetch(f.url).catch(()=>null);
+      if(!r||!r.ok) throw new Error(`Could not load the ${f.name} font. Run LaserForge from its server (python laserforge_server.py) so the bundled fonts can be read.`); }
     return opentype.parse(await r.arrayBuffer());
   })();
   pr.catch(()=>fontCache.delete(key)); fontCache.set(key,pr); return pr;
@@ -678,9 +692,12 @@ function parseStatus(line){
   return st;
 }
 const PLANNER_DEPTH=15; // moves GRBL keeps queued ahead of the one it is executing
+const ALARMS={1:'Hard limit: the head hit a limit switch.',2:"Soft limit: a move would have gone outside the machine's travel.",3:'Reset while moving: the position may be lost.',
+  4:'Probe failed.',5:'Probe failed.',6:'Homing failed: it was reset during homing.',7:'Homing failed: a door was opened.',
+  8:"Homing failed: it couldn't move off the limit switch.",9:"Homing failed: it didn't find the limit switch."};
 class Grbl{
   constructor(h){this.h=h;this.port=null;this.reset()}
-  reset(){this.queue=[];this.inflight=[];this.used=0;this.job=null;this.paused=false;this.skipping=false;this.expectReset=false}
+  reset(){this.queue=[];this.inflight=[];this.used=0;this.job=null;this.paused=false;this.skipping=false;this.gate=false;this.ackAt=0;this.expectReset=false}
   get connected(){return !!this.port}
   async connect(baud){
     this.port=await navigator.serial.requestPort();
@@ -721,10 +738,16 @@ class Grbl{
       this.state=st.state; if(st.wpos) this.pos=st.wpos; this.statusAt=Date.now();
       const j=this.job; if(j&&j.sent&&!j.done&&!j.aborted&&/^Idle/.test(st.state)){ j.done=true; j.finished=Date.now(); this.h.log(`Job finished (${fmtTime((Date.now()-j.started)/1000)}).`,'sy'); }
       this.h.status(st); return;}
-    if(this.skipping&&/^ALARM/.test(line)) this.skipAlarm=line;
+    if(/^ALARM/.test(line)){
+      if(this.skipping) this.skipAlarm=line;
+      else if(this.job&&!this.job.done&&!this.job.aborted){ // GRBL now rejects everything; stop instead of streaming the rest into errors
+        this.job.aborted=true; this.queue=[]; this.paused=false;
+        this.h.log(`${line}  ${ALARMS[line.split(':')[1]]||''} The job was stopped. Check the machine, then press Home before running anything else: the position can't be trusted after an alarm.`,'er');
+        return; } }
     if(line==='ok'||line.startsWith('error')){
-      const sent=this.inflight.shift(); if(sent) this.used-=sent.len;
-      if(line.startsWith('error')){ this.h.log(`${line}  ← ${sent?sent.text:'?'}`,'er'); if(sent?.job&&this.job) this.job.errors++; }
+      this.ackAt=Date.now(); const sent=this.inflight.shift(); if(sent) this.used-=sent.len;
+      if(line.startsWith('error')){ const stopped=sent?.job&&this.job?.aborted; // rejected after an alarm stopped the job: not worth listing
+        if(!stopped){ this.h.log(`${line}  ← ${sent?sent.text:'?'}`,'er'); if(sent?.job&&this.job) this.job.errors++; } }
       if(sent?.job&&this.job&&!sent.stale){ this.job.acked++; this.job.estDone+=sent.t||0;
         const q=this.job.recent; q.push(sent.t||0); if(q.length>PLANNER_DEPTH) q.shift(); this.job.estLead=q.reduce((a,b)=>a+b,0);
         if(this.job.acked>=this.job.total) this.job.sent=true; }
@@ -739,7 +762,7 @@ class Grbl{
   rt(ch){ if(this.port) this.write(ch); }
   send(text,job=false,seg=-1,t=0){ this.queue.push({text,job,seg,t}); this.pump(); }
   pump(){
-    while(this.queue.length){ const t=this.queue[0],len=t.text.length+1;
+    while(this.queue.length&&!this.gate){ const t=this.queue[0],len=t.text.length+1;
       if(this.used+len>127&&this.inflight.length) break;
       this.queue.shift(); this.used+=len; this.inflight.push({...t,len}); this.write(t.text+'\n'); }
   }
@@ -755,9 +778,17 @@ class Grbl{
   async skipShape(){
     const j=this.job; if(!j||j.done||j.aborted||this.skipping||!j.segs.length) return null;
     this.skipping=true; this.skipAlarm=null;
+    // Send nothing more until the skip is done: if GRBL's buffer ran dry for a moment it would report Idle,
+    // ignore the hold, and start moving again on the next line we sent.
+    this.gate=true;
     try{
-      this.rt('!');
-      if(!await this.waitFor(()=>/^(Hold:0|Idle)/.test(this.state||''),8000)) throw new Error('The laser did not come to a stop, so nothing was skipped. The job is paused; press Resume or Stop.');
+      this.rt('!'); this.paused=true; let tHold=Date.now();
+      const stopped=()=>{ const st=this.state||'';
+        if(/^Hold:0/.test(st)) return true;
+        if(/^Idle/.test(st)&&!this.inflight.length&&this.statusAt>Math.max(this.ackAt,tHold)+50) return true; // nothing left to start it again
+        if(/^(Run|Jog)/.test(st)&&Date.now()-tHold>300){ this.rt('!'); tHold=Date.now(); } // it was Idle when the hold arrived; hold again
+        return false; };
+      if(!await this.waitFor(stopped,8000)) throw new Error('The laser did not come to a stop, so nothing was skipped. The job is paused; press Resume or Stop.');
       const t0=Date.now(); await this.waitFor(()=>this.statusAt>t0+50,1500); // a fresh position after stopping
       const pos=this.pos||[0,0], acked=j.acked-j.base;
       // only shapes that reached GRBL's buffer can be burning; prefer the earliest unfinished one on a tie
@@ -782,11 +813,11 @@ class Grbl{
       if(this.skipAlarm||/^Alarm/.test(this.state||'')){ j.aborted=true; throw new Error(`GRBL raised an alarm during the skip${this.skipAlarm?` (${this.skipAlarm})`:''}. The job was stopped; home the machine before continuing.`); }
       if(j.aborted) return null; // Stop was pressed meanwhile
       const lines=[{text:'G21',seg:-1},{text:'G90',seg:-1},{text:'M4 S0',seg:-1},...rest];
-      j.lines=lines; j.base=j.acked; j.total=j.acked+lines.length; j.sent=false; j.skipCount++; this.paused=false;
+      j.lines=lines; j.base=j.acked; j.total=j.acked+lines.length; j.sent=false; j.skipCount++; this.paused=false; this.gate=false;
       j.estTotal=j.estDone+lines.reduce((a,l)=>a+(l.t||0),0); j.recent=[]; j.estLead=0; // the reset emptied GRBL's planner
       for(const l of lines) this.send(l.text,true,l.seg,l.t||0);
       return {label:g.passes>1?`${g.name} and its remaining passes`:g.name,next:nextSeg?j.segs[nextSeg.seg].label:null};
-    } finally { this.skipping=false; this.expectReset=false; }
+    } finally { this.skipping=false; this.expectReset=false; if(this.gate){ this.gate=false; this.pump(); } } // a failed skip leaves the job paused
   }
   hold(){ this.rt('!'); this.paused=true; }
   resume(){ this.rt('~'); this.paused=false; }
