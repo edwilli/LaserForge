@@ -1,0 +1,13 @@
+# Local data created at run time
+laserforge.db
+laserforge_saved_job.json
+laserforge_saved_job.tmp
+laserforge_access.json
+__pycache__/
+*.pyc
+
+# Test tooling
+tests/node_modules/
+tests/test-results/
+tests/playwright-report/
+tests/.work/

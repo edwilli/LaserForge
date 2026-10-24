@@ -1,0 +1,2086 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LaserForge</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<style>
+:root{
+  --bg:#121418;--panel:#1a1d22;--panel2:#22262d;--line:#2e333b;--text:#e7e9ec;--muted:#959ca6;
+  --accent:#ff7a1a;--accent-d:#d9600a;--cut:#ff4d4d;--fill:#4da3ff;--ok:#3ecf8e;--warn:#f5c542;--err:#ff5d5d;
+  --bed:#0d0f12;--grid:#1c2027;--grid2:#2a3039;
+}
+*{box-sizing:border-box}
+html,body,#root{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:300px 1fr 320px;grid-template-rows:46px 1fr;height:100%}
+header{grid-column:1/4;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;letter-spacing:.3px;font-size:15px}
+.brand b{color:var(--accent)}
+.chip{padding:3px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.chip.ok{color:var(--ok);border-color:#1f5a40}.chip.warn{color:var(--warn);border-color:#6a5a1c}.chip.err{color:var(--err);border-color:#6a2424}
+.spacer{flex:1}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+aside{background:var(--panel);overflow-y:auto;border-right:1px solid var(--line);display:flex;flex-direction:column}
+aside.right{border-right:none;border-left:1px solid var(--line)}
+section{padding:12px;border-bottom:1px solid var(--line)}
+h3{margin:0 0 9px;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row+.row{margin-top:6px}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover:not(:disabled){border-color:#4a515c;background:#2a2f37}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1a0d00;font-weight:600}
+button.primary:hover:not(:disabled){background:var(--accent-d);border-color:var(--accent-d)}
+button.danger{background:#3a1717;border-color:#6a2424;color:#ffb3b3}
+button.danger:hover:not(:disabled){background:#4c1c1c}
+button.grow{flex:1}
+.field{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0}
+.field>span{color:var(--muted);font-size:12px}
+.inp{display:flex;align-items:center;gap:4px}
+.inp em{font-style:normal;color:var(--muted);font-size:11px;min-width:34px}
+input[type=number],input[type=text],select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font:inherit;width:92px}
+input[type=text].wide{width:100%}
+select{width:auto;min-width:110px}
+input:focus,select:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+.jog{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,36px);gap:4px}
+.jog button{padding:0;font-size:15px}
+.main{position:relative;background:var(--bed);overflow:hidden}
+.main canvas{display:block;width:100%;height:100%;touch-action:none}
+.hint{position:absolute;left:58px;top:10px;right:300px;color:var(--muted);font-size:12px;pointer-events:none;background:rgba(13,15,18,.8);padding:5px 9px;border-radius:6px;width:max-content;max-width:calc(100% - 360px)}
+.console{flex:1;display:flex;flex-direction:column;min-height:180px}
+.log{flex:1;overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;font-size:11.5px;min-height:120px;max-height:320px}
+.log div{white-space:pre-wrap;word-break:break-all}
+.log .tx{color:#8fb7ff}.log .er{color:var(--err)}.log .sy{color:var(--muted)}
+.objlist{display:flex;flex-direction:column;gap:4px}
+.obj{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--panel2)}
+.obj.sel{border-color:var(--accent)}
+.obj .sw{width:10px;height:10px;border-radius:2px;flex:none}
+.obj .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obj .ty{color:var(--muted);font-size:11px}
+.empty{color:var(--muted);font-size:12px;padding:6px 0}
+.progress{height:8px;background:var(--bg);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:8px 0 4px}
+.progress>div{height:100%;background:var(--accent);transition:width .2s}
+.meta{color:var(--muted);font-size:12px}
+.banner{background:#3a2a10;color:#ffd9a0;padding:8px 12px;font-size:12px;border-bottom:1px solid #6a4a1c}
+details summary{cursor:pointer;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+details[open] summary{margin-bottom:6px}
+.check{display:flex;align-items:center;gap:6px;margin:6px 0;color:var(--muted);font-size:12px}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:none;border-radius:0;flex:1;padding:5px 8px}
+.seg button.on{background:var(--accent);color:#1a0d00;font-weight:600}
+.store{font-size:11.5px;color:var(--muted);margin:2px 0 8px}
+.store b{color:var(--ok);font-weight:600}
+.libhead{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.caret{width:12px;color:var(--muted);font-size:11px;flex:none}
+.count{margin-left:auto;font-size:11px;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:0 7px}
+.tree{margin-top:8px;max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:4px}
+.tree:empty{display:none}
+.node{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:5px;user-select:none}
+.node .grow{flex:1;min-width:0}
+.node.mat{cursor:pointer;font-weight:600}
+.node.mat:hover{background:var(--panel2)}
+.node.thick{padding-left:24px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+.node.leaf{padding-left:30px;cursor:pointer;align-items:flex-start;border:1px solid transparent}
+.node.leaf:hover{background:var(--panel2)}
+.node.leaf.on{background:var(--panel2);border-color:var(--accent)}
+.node.leaf.linked .vals::after{content:" · on layer";color:var(--ok)}
+.node.leaf .vals{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:2px;margin-top:5px;flex:none}
+.dot.line{background:var(--cut)}.dot.fill{background:var(--fill)}.dot.image{background:#e0c08a}
+.card{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.card .row button{background:var(--panel)}
+.card .row button.primary{background:var(--accent)}
+.card .row button.danger{background:#3a1717}
+.cardh{font-weight:600;margin-bottom:4px}
+input[type=text].wide2{width:170px}
+select.picker{max-width:200px}
+.spots{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.spot{display:flex;align-items:center;gap:4px}
+.spot .sn{width:18px;color:var(--warn);font-weight:700;font-size:12px}
+.spot .sl{color:var(--muted);font-size:11px}
+.spot input.spotin{width:58px;padding:3px 4px}
+.spot button{padding:3px 7px}
+.tools{position:absolute;top:10px;left:10px;display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px}
+.tools button{width:34px;height:34px;padding:0;display:grid;place-items:center;border-color:transparent;background:transparent;color:var(--muted)}
+.tools button:hover:not(:disabled){color:var(--text);background:var(--panel2);border-color:transparent}
+.tools button.on{background:var(--accent);color:#1a0d00}
+.zoombar{position:absolute;right:10px;top:10px;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px}
+.zoombar button{background:transparent;border-color:transparent;padding:4px 9px}
+.zoombar button:hover:not(:disabled){background:var(--panel2);border-color:transparent}
+.zoombar .zl{min-width:48px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tabsbox{margin:10px 0 4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.tabhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:600}
+.mcard{position:absolute;left:58px;bottom:12px;width:340px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.mhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.mhead .mono{flex:1;color:#7ee787;font-size:12px}
+.mhead .mx{padding:0 8px}
+.mrow{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.mrow .meta{flex:1}
+.mrow select{min-width:0}
+.clipbox{margin:0 0 10px;padding:8px 10px;border:1px solid #4b3d73;border-radius:8px;background:var(--bg)}
+.proj{color:var(--muted);font-size:13px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proj b{color:var(--accent)}
+.hsep{width:1px;height:22px;background:var(--line);margin:0 2px}
+.obj .eye{padding:0 3px;border:none;background:transparent;color:var(--muted);line-height:0}
+.obj .eye:hover:not(:disabled){background:transparent;color:var(--text)}
+.obj.off .nm,.obj.off .ty,.obj.off .sw{opacity:.4}
+.framegrp{flex:1;display:flex;flex-direction:column;gap:4px}
+.seg.mini button{padding:2px 6px;font-size:11px}
+.ver{font-size:11px;font-weight:500;color:var(--muted);margin-left:6px;letter-spacing:0}
+.eta{font-size:13px;margin-top:4px;color:var(--muted)}
+.eta b{color:var(--text);font-weight:600}
+.savedcard{margin-top:10px;padding:10px;border:1px solid #6a5a1c;border-radius:8px;background:#211d12}
+.refbox{margin:0 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.rotb{padding:2px 7px;font-size:14px;line-height:18px}
+.arow{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.al{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:11px;flex:none;margin-top:3px;color:#0d0f12}
+.ala{background:#3fd0e0}.alb{background:#3fd0e0}
+.acol{flex:1;display:flex;flex-direction:column;gap:3px}
+.aline{display:flex;align-items:center;gap:4px}
+.aline .meta{width:50px;flex:none}
+.aline .av{flex:1;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aline button{padding:2px 7px}
+.anote{font-size:12px;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:6px 0}
+.anote b{color:var(--text)}
+.anote .good{color:var(--ok)}.anote .bad{color:var(--err)}
+.anote.warn{color:var(--warn);border-color:#6a5a1c}
+.textedit textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:6px;font:inherit;resize:vertical;margin-bottom:4px}
+.textedit textarea:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const {useState,useRef,useEffect,useMemo,useCallback}=React;
+const html=htm.bind(React.createElement);
+
+/* ---------------- Settings ---------------- */
+const DEFAULTS={bedW:400,bedH:415,maxS:1000,origin:'bottom-left',baud:115200,overscan:3,frameSpeed:3000,framePower:0,jogStep:10,jogSpeed:3000,spotPower:2,spotFlashes:3,spotOn:200,spotOff:300,spotPause:1};
+function loadSettings(){try{return {...DEFAULTS,...JSON.parse(localStorage.getItem('laserforge.settings')||'{}')}}catch(e){return {...DEFAULTS}}}
+function saveSettings(s){try{localStorage.setItem('laserforge.settings',JSON.stringify(s))}catch(e){}}
+
+const APP_VERSION='0.20'; // bump with every release; the server reports its own version too
+let nextId=1;
+const f3=n=>{const r=Math.round(n*1000)/1000;return (Object.is(r,-0)?0:r).toString()};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------------- SVG import ---------------- */
+function lenToMM(str){
+  if(!str) return null;
+  const m=/^\s*([\d.eE+-]+)\s*([a-z%]*)\s*$/.exec(str); if(!m) return null;
+  const k={mm:1,cm:10,in:25.4,pt:25.4/72,pc:25.4/6,px:25.4/96,'':25.4/96}[m[2]];
+  return k?parseFloat(m[1])*k:null;
+}
+function rdp(pts,eps){
+  if(pts.length<3) return pts;
+  const keep=new Uint8Array(pts.length); keep[0]=keep[pts.length-1]=1;
+  const stack=[[0,pts.length-1]];
+  while(stack.length){
+    const [a,b]=stack.pop(); const [ax,ay]=pts[a],[bx,by]=pts[b];
+    const dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy); let md=-1,mi=-1;
+    for(let i=a+1;i<b;i++){const [px,py]=pts[i];
+      const d=L?Math.abs(dy*px-dx*py+bx*ay-by*ax)/L:Math.hypot(px-ax,py-ay);
+      if(d>md){md=d;mi=i}}
+    if(md>eps){keep[mi]=1;stack.push([a,mi],[mi,b])}
+  }
+  return pts.filter((_,i)=>keep[i]);
+}
+function parseSVG(text){
+  const doc=new DOMParser().parseFromString(text,'image/svg+xml');
+  const root=doc.documentElement;
+  if(!root||root.nodeName.toLowerCase()!=='svg') throw new Error('Not a valid SVG file');
+  const host=document.createElement('div');
+  host.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden';
+  const svg=document.importNode(root,true); host.appendChild(svg); document.body.appendChild(host);
+  try{
+    let vb=null; const vbA=svg.getAttribute('viewBox');
+    if(vbA){const p=vbA.trim().split(/[\s,]+/).map(Number); if(p.length===4&&p[2]>0&&p[3]>0) vb=p;}
+    const wmm=lenToMM(svg.getAttribute('width')),hmm=lenToMM(svg.getAttribute('height'));
+    if(!vb){vb=[0,0,wmm?wmm*96/25.4:300,hmm?hmm*96/25.4:300]}
+    const mmPerUnit=wmm?wmm/vb[2]:25.4/96;
+    svg.setAttribute('width',vb[2]);svg.setAttribute('height',vb[3]);
+    svg.setAttribute('viewBox',vb.join(' '));svg.setAttribute('preserveAspectRatio','none');
+    const stepU=0.1/mmPerUnit; const paths=[];
+    for(const el of svg.querySelectorAll('path,line,polyline,polygon,rect,circle,ellipse')){
+      if(el.closest('defs,clipPath,mask,symbol,marker,pattern')) continue;
+      let total; try{total=el.getTotalLength()}catch(e){continue}
+      if(!(total>0)) continue;
+      const m=el.getCTM(); if(!m) continue;
+      const n=Math.min(200000,Math.max(2,Math.ceil(total/stepU))); const gap=1.05*total/n+1e-9;
+      let cur=[],prev=null;
+      const flush=()=>{if(cur.length>1) paths.push(cur); cur=[]};
+      for(let i=0;i<=n;i++){
+        const p=el.getPointAtLength(total*i/n);
+        if(prev&&Math.hypot(p.x-prev.x,p.y-prev.y)>gap) flush();
+        const q=new DOMPoint(p.x,p.y).matrixTransform(m);
+        cur.push([q.x*mmPerUnit,q.y*mmPerUnit]); prev=p;
+      }
+      flush();
+    }
+    if(!paths.length) throw new Error('No drawable shapes found. If the design has text, convert text to paths first.');
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    const out=paths.map(pts=>{
+      const f=pts[0],l=pts[pts.length-1]; const closed=Math.hypot(f[0]-l[0],f[1]-l[1])<0.15;
+      if(closed) pts[pts.length-1]=[f[0],f[1]];
+      const s=rdp(pts,0.01);
+      for(const [x,y] of s){if(x<minX)minX=x;if(y<minY)minY=y;if(x>maxX)maxX=x;if(y>maxY)maxY=y}
+      return {pts:s,closed};
+    });
+    for(const p of out) p.pts=p.pts.map(([x,y])=>[x-minX,y-minY]);
+    return {paths:out,w0:Math.max(maxX-minX,0.01),h0:Math.max(maxY-minY,0.01)};
+  } finally { host.remove(); }
+}
+
+/* ---------------- Image processing ---------------- */
+const rasterCache=new Map();
+function rasterKey(o,clip){return [o.id,o.w0*o.scale,o.h0*o.scale,o.rot||0,o.lpmm,o.dither,o.invert,o.brightness,o.contrast,
+  clip?[clip.id,clip.x,clip.y,clip.scale,clip.rot||0,pathsId(clip.paths)].join(':'):'',clip?objectBounds(o).join(':'):''].join('|')}
+// clip: optional closed vector layer; the image is only engraved inside it.
+function getRaster(o,clip){
+  if(clip&&!canClip(clip)) clip=null;
+  const key=rasterKey(o,clip); if(rasterCache.has(key)) return rasterCache.get(key);
+  const w=o.w0*o.scale,h=o.h0*o.scale,[bx0,by0,bx1,by1]=objectBounds(o);
+  const cols=Math.max(1,Math.round((bx1-bx0)*o.lpmm)),rows=Math.max(1,Math.round((by1-by0)*o.lpmm));
+  if(cols*rows>12e6) throw new Error(`"${o.name}" is too large at ${o.lpmm} lines/mm (${cols}×${rows} px). Lower lines/mm or shrink it.`);
+  const c=document.createElement('canvas'); c.width=cols; c.height=rows;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,cols,rows); ctx.imageSmoothingQuality='high';
+  if(o.rot){ ctx.translate(cols/2,rows/2); ctx.rotate(o.rot*Math.PI/180); ctx.drawImage(o.img,-w*o.lpmm/2,-h*o.lpmm/2,w*o.lpmm,h*o.lpmm); ctx.setTransform(1,0,0,1,0,0); }
+  else ctx.drawImage(o.img,0,0,cols,rows);
+  const px=ctx.getImageData(0,0,cols,rows).data; const d=new Float32Array(cols*rows);
+  const C=o.contrast*2.55, cf=(259*(C+255))/(255*(259-C));
+  for(let i=0;i<d.length;i++){
+    let v=(0.299*px[i*4]+0.587*px[i*4+1]+0.114*px[i*4+2])/255;
+    v=clamp((v+o.brightness/100-0.5)*cf+0.5,0,1);
+    let burn=1-v; if(o.invert) burn=1-burn; d[i]=burn;
+  }
+  const mask=clip?rasterMask(closedPolys(clip),cols,rows,bx0,by0,o.lpmm):null;
+  if(mask) for(let i=0;i<d.length;i++) if(!mask[i]) d[i]=0;
+  if(o.dither==='floyd'){
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+      const i=y*cols+x,old=d[i],nw=old>=0.5?1:0,e=old-nw; d[i]=nw;
+      if(x+1<cols) d[i+1]+=e*7/16;
+      if(y+1<rows){ if(x>0) d[i+cols-1]+=e*3/16; d[i+cols]+=e*5/16; if(x+1<cols) d[i+cols+1]+=e/16; }
+    }
+  } else if(o.dither==='threshold'){ for(let i=0;i<d.length;i++) d[i]=d[i]>=0.5?1:0; }
+  else { for(let i=0;i<d.length;i++) d[i]=Math.round(clamp(d[i],0,1)*50)/50; }
+  if(mask) for(let i=0;i<d.length;i++) if(!mask[i]) d[i]=0; // dithering can spill error past the edge
+  const pv=document.createElement('canvas'); pv.width=cols; pv.height=rows;
+  const pctx=pv.getContext('2d'); const id=pctx.createImageData(cols,rows);
+  // burn marks drawn light on the dark bed; strength shows as opacity
+  for(let i=0;i<d.length;i++){id.data[i*4]=236; id.data[i*4+1]=200; id.data[i*4+2]=146; id.data[i*4+3]=Math.round(clamp(d[i],0,1)*235);}
+  pctx.putImageData(id,0,0);
+  // where it actually burns: first/last burning column per row (-1 = nothing)
+  const rowFirst=new Int32Array(rows).fill(-1),rowLast=new Int32Array(rows).fill(-1); let burn=null;
+  for(let y=0;y<rows;y++){ const off=y*cols; for(let x=0;x<cols;x++) if(d[off+x]>0.001){ if(rowFirst[y]<0) rowFirst[y]=x; rowLast[y]=x; }
+    if(rowFirst[y]>=0){ if(!burn) burn=[rowFirst[y],y,rowLast[y],y]; else { burn[0]=Math.min(burn[0],rowFirst[y]); burn[2]=Math.max(burn[2],rowLast[y]); burn[3]=y; } } }
+  const r={cols,rows,data:d,preview:pv,rowFirst,rowLast,burn}; // position is not cached: it comes from objectBounds(o) at use
+  rasterCache.set(key,r); if(rasterCache.size>24) rasterCache.delete(rasterCache.keys().next().value);
+  return r;
+}
+
+/* ---------------- Toolpaths ---------------- */
+function bbox(pts){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const [x,y] of pts){if(x<a)a=x;if(y<b)b=y;if(x>c)c=x;if(y>d)d=y}return [a,b,c,d]}
+function orderPaths(paths,sx,sy){
+  // inner shapes cut before the shapes that contain them, then nearest-neighbour within each level
+  const items=paths.map(p=>({...p,bb:bbox(p.pts)}));
+  for(const it of items){ it.depth=0;
+    for(const o of items){ if(o===it||!o.closed) continue;
+      if(o.bb[0]<=it.bb[0]&&o.bb[1]<=it.bb[1]&&o.bb[2]>=it.bb[2]&&o.bb[3]>=it.bb[3]&&
+         (o.bb[2]-o.bb[0])*(o.bb[3]-o.bb[1])>(it.bb[2]-it.bb[0])*(it.bb[3]-it.bb[1])) it.depth++; } }
+  const levels=[...new Set(items.map(i=>i.depth))].sort((a,b)=>b-a);
+  const out=[]; let x=sx,y=sy;
+  for(const lv of levels){
+    const pool=items.filter(i=>i.depth===lv);
+    while(pool.length){
+      let bi=0,bd=Infinity,rev=false;
+      for(let i=0;i<pool.length;i++){const p=pool[i].pts;
+        const d1=Math.hypot(p[0][0]-x,p[0][1]-y); if(d1<bd){bd=d1;bi=i;rev=false}
+        if(!pool[i].closed){const l=p[p.length-1],d2=Math.hypot(l[0]-x,l[1]-y); if(d2<bd){bd=d2;bi=i;rev=true}}
+        else{const cx=(pool[i].bb[0]+pool[i].bb[2])/2,cy=(pool[i].bb[1]+pool[i].bb[3])/2,d3=Math.hypot(cx-x,cy-y); if(d3<bd){bd=d3;bi=i;rev=false}}
+      }
+      const it=pool.splice(bi,1)[0]; let pts=rev?[...it.pts].reverse():it.pts;
+      if(it.closed&&pts.length>2){ // start the loop at the vertex nearest the head
+        const core=pts.slice(0,-1); let k=0,kd=Infinity;
+        for(let i=0;i<core.length;i++){const d=Math.hypot(core[i][0]-x,core[i][1]-y); if(d<kd){kd=d;k=i}}
+        pts=core.slice(k).concat(core.slice(0,k)); pts.push(pts[0]);
+      }
+      out.push({pts,idx:it.idx}); const l=pts[pts.length-1]; x=l[0]; y=l[1];
+    }
+  }
+  return out;
+}
+function scanFill(polys,interval){
+  const edges=[]; let minY=Infinity,maxY=-Infinity;
+  for(const pts of polys){ const n=pts.length;
+    for(let i=0;i<n;i++){ const a=pts[i],b=pts[(i+1)%n];
+      if(a[1]===b[1]) continue;
+      const e=a[1]<b[1]?{y0:a[1],y1:b[1],x0:a[0],x1:b[0]}:{y0:b[1],y1:a[1],x0:b[0],x1:a[0]};
+      edges.push(e); if(e.y0<minY)minY=e.y0; if(e.y1>maxY)maxY=e.y1; } }
+  edges.sort((a,b)=>a.y0-b.y0);
+  const rows=[]; let active=[],ei=0,flip=false;
+  for(let y=minY+interval/2;y<maxY;y+=interval){
+    while(ei<edges.length&&edges[ei].y0<=y) active.push(edges[ei++]);
+    active=active.filter(e=>e.y1>y);
+    const xs=active.map(e=>e.x0+(y-e.y0)*(e.x1-e.x0)/(e.y1-e.y0)).sort((a,b)=>a-b);
+    let segs=[]; for(let i=0;i+1<xs.length;i+=2) if(xs[i+1]-xs[i]>1e-6) segs.push([xs[i],xs[i+1]]);
+    if(!segs.length) continue;
+    if(flip) segs=segs.reverse().map(([a,b])=>[b,a]);
+    rows.push({y,segs}); flip=!flip;
+  }
+  return rows;
+}
+/* ---------------- Drawing & text ---------------- */
+const FONT_CDN='https://cdn.jsdelivr.net/npm/@fontsource/';
+const FONTS=[
+  ['roboto','Roboto','roboto','400'],['roboto-bold','Roboto Bold','roboto','700'],
+  ['roboto-slab','Roboto Slab','roboto-slab','400'],['roboto-mono','Roboto Mono','roboto-mono','400'],
+  ['oswald','Oswald','oswald','400'],['bebas-neue','Bebas Neue','bebas-neue','400'],
+  ['cinzel','Cinzel','cinzel','400'],['cinzel-bold','Cinzel Bold','cinzel','700'],
+  ['playfair','Playfair Display','playfair-display','400'],['black-ops','Black Ops One','black-ops-one','400'],
+  ['pacifico','Pacifico','pacifico','400'],['great-vibes','Great Vibes','great-vibes','400'],
+].map(([key,name,pkg,w])=>({key,name,url:`${FONT_CDN}${pkg}@5.2.5/files/${pkg}-latin-${w}-normal.woff`}));
+const fontCache=new Map(); // key -> Promise<opentype.Font>
+function loadFont(key){
+  if(fontCache.has(key)) return fontCache.get(key);
+  const f=FONTS.find(x=>x.key===key);
+  if(!f) return Promise.reject(new Error('That font file is no longer loaded. Load it again or pick another font.'));
+  const pr=(async()=>{
+    if(!window.opentype) throw new Error('The font engine did not load. Check your internet connection and reload.');
+    const r=await fetch(f.url); if(!r.ok) throw new Error(`Could not download the ${f.name} font (${r.status}).`);
+    return opentype.parse(await r.arrayBuffer());
+  })();
+  pr.catch(()=>fontCache.delete(key)); fontCache.set(key,pr); return pr;
+}
+const fontData=new Map(); // custom font key -> base64 bytes (saved inside projects)
+const bufToB64=buf=>{const b=new Uint8Array(buf);let s='';for(let i=0;i<b.length;i+=0x8000) s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)};
+const b64ToBuf=b64=>{const s=atob(b64),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++) b[i]=s.charCodeAt(i);return b.buffer};
+async function addFontFile(file){
+  if(!window.opentype) throw new Error('The font engine did not load. Check your internet connection and reload.');
+  const buf=await file.arrayBuffer(); let font; try{font=opentype.parse(buf)}
+  catch(e){throw new Error(/wOF2/i.test(e.message)?'WOFF2 fonts are not supported. Use a .ttf, .otf or .woff file.':`Could not read ${file.name}: ${e.message}`)}
+  const name=(font.names.fullName?.en||font.names.fontFamily?.en||file.name).slice(0,60), key='file:'+name;
+  fontCache.set(key,Promise.resolve(font)); fontData.set(key,bufToB64(buf)); return {key,name};
+}
+// Turn font outline commands (y down, mm) into polylines.
+function flattenCommands(cmds){
+  const out=[]; let cur=null,sx=0,sy=0,px=0,py=0;
+  const add=(x,y)=>{cur.push([x,y]);px=x;py=y};
+  const close=()=>{ if(cur&&cur.length>1){ if(px!==sx||py!==sy) cur.push([sx,sy]); out.push(cur) } cur=null; px=sx; py=sy; };
+  for(const c of cmds){
+    if(c.type==='M'){ if(cur&&cur.length>1) out.push(cur); cur=[[c.x,c.y]]; sx=px=c.x; sy=py=c.y; }
+    else if(!cur){ cur=[[px,py]]; sx=px; sy=py; }
+    if(c.type==='L') add(c.x,c.y);
+    else if(c.type==='Q'){ const x0=px,y0=py,n=clamp(Math.ceil((Math.hypot(c.x1-x0,c.y1-y0)+Math.hypot(c.x-c.x1,c.y-c.y1))/0.2),2,64);
+      for(let i=1;i<=n;i++){const t=i/n,u=1-t; add(u*u*x0+2*u*t*c.x1+t*t*c.x,u*u*y0+2*u*t*c.y1+t*t*c.y)} }
+    else if(c.type==='C'){ const x0=px,y0=py,n=clamp(Math.ceil((Math.hypot(c.x1-x0,c.y1-y0)+Math.hypot(c.x2-c.x1,c.y2-c.y1)+Math.hypot(c.x-c.x2,c.y-c.y2))/0.2),2,96);
+      for(let i=1;i<=n;i++){const t=i/n,u=1-t; add(u*u*u*x0+3*u*u*t*c.x1+3*u*t*t*c.x2+t*t*t*c.x,u*u*u*y0+3*u*u*t*c.y1+3*u*t*t*c.y2+t*t*t*c.y)} }
+    else if(c.type==='Z') close();
+  }
+  if(cur&&cur.length>1) out.push(cur);
+  return out.map(pts=>{const f=pts[0],l=pts[pts.length-1]; return {pts:rdp(pts,0.005),closed:Math.hypot(f[0]-l[0],f[1]-l[1])<1e-6}});
+}
+// Shift paths so their bounding box starts at 0,0.
+function normalizePaths(paths){
+  let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
+  for(const p of paths) for(const [x,y] of p.pts){if(x<a)a=x;if(y<b)b=y;if(x>c)c=x;if(y>d)d=y}
+  if(!isFinite(a)) return {paths:[],minX:0,minY:0,w0:0,h0:0};
+  return {paths:paths.map(p=>({closed:p.closed,pts:p.pts.map(([x,y])=>[x-a,y-b])})),minX:a,minY:b,w0:Math.max(c-a,0.01),h0:Math.max(d-b,0.01)};
+}
+function textGeom(font,o){
+  const lines=o.text.split('\n'), size=o.fontSize, lh=size*o.lineHeight, asc=size*font.ascender/font.unitsPerEm;
+  const widths=lines.map(l=>font.getAdvanceWidth(l,size)), maxW=Math.max(0,...widths), raw=[];
+  lines.forEach((l,i)=>{ if(!l.trim()) return;
+    const x0=o.align==='center'?(maxW-widths[i])/2:o.align==='right'?maxW-widths[i]:0;
+    raw.push(...flattenCommands(font.getPath(l,x0,asc+i*lh,size).commands)); });
+  const n=normalizePaths(raw);
+  return n.paths.length?{paths:n.paths,w0:n.w0,h0:n.h0}:{paths:[],w0:size*0.6,h0:size};
+}
+function roundedRect(w,h,r){
+  r=clamp(r||0,0,Math.min(w,h)/2);
+  if(r<0.01) return [[0,0],[w,0],[w,h],[0,h],[0,0]];
+  const pts=[], arc=(cx,cy,a0)=>{const n=Math.max(4,Math.ceil(r*Math.PI/2/0.2)); for(let i=0;i<=n;i++){const a=a0+i/n*Math.PI/2; pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)])}};
+  arc(w-r,r,-Math.PI/2); arc(w-r,h-r,0); arc(r,h-r,Math.PI/2); arc(r,r,Math.PI); pts.push(pts[0].slice()); return pts;
+}
+function ellipsePts(w,h){
+  const rx=w/2,ry=h/2,per=Math.PI*(3*(rx+ry)-Math.sqrt((3*rx+ry)*(rx+3*ry))),n=clamp(Math.ceil(per/0.3),24,1440),pts=[];
+  for(let i=0;i<n;i++){const a=i/n*2*Math.PI; pts.push([rx+rx*Math.cos(a),ry+ry*Math.sin(a)])}
+  pts.push(pts[0].slice()); return pts;
+}
+const shapeGeom=(kind,w,h,r)=>({paths:[{pts:kind==='ellipse'?ellipsePts(w,h):roundedRect(w,h,r),closed:true}],w0:w,h0:h,scale:1});
+const textName=t=>{const l=t.split('\n').find(x=>x.trim())||'';return l?`“${l.trim().slice(0,24)}${l.trim().length>24?'…':''}”`:'Text'};
+
+/* ---------------- Tabs (sprues) ---------------- */
+// Tabs are stored per layer as {p: path index, f: position along the path as a fraction 0..1}.
+function cumLen(pts){const c=[0];for(let i=1;i<pts.length;i++)c.push(c[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return c}
+function pointAt(pts,c,s){
+  let lo=1,hi=c.length-1; while(lo<hi){const m=(lo+hi)>>1; if(c[m]<s) lo=m+1; else hi=m}
+  const i=Math.max(1,lo),seg=c[i]-c[i-1],t=seg?clamp((s-c[i-1])/seg,0,1):0;
+  return [pts[i-1][0]+(pts[i][0]-pts[i-1][0])*t,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*t];
+}
+function slicePath(pts,c,a,b){ // part of an open polyline between arc lengths a<b
+  const out=[pointAt(pts,c,a)]; for(let i=0;i<pts.length;i++) if(c[i]>a+1e-9&&c[i]<b-1e-9) out.push(pts[i]); out.push(pointAt(pts,c,b)); return out;
+}
+function sliceLoop(pts,c,L,a,b){ // same for a closed path; a..b may wrap past the start
+  while(a<0){a+=L;b+=L} while(a>=L){a-=L;b-=L}
+  if(b<=L+1e-9) return slicePath(pts,c,a,Math.min(b,L));
+  const p1=slicePath(pts,c,a,L),p2=slicePath(pts,c,0,b-L); return p1.concat(p2.slice(1));
+}
+// Split one path into the pieces burned during the passes (runs) and the tab pieces cut at the end.
+function tabbedRuns(path,fracs,w){
+  const pts=path.pts,c=cumLen(pts),L=c[c.length-1];
+  if(!fracs.length||!(L>0)||!(w>0)) return {runs:[pts],tabs:[],cut:false};
+  let iv=fracs.map(f=>[f*L-w/2,f*L+w/2]);
+  if(!path.closed) iv=iv.map(([a,b])=>[Math.max(0,a),Math.min(L,b)]).filter(([a,b])=>b-a>1e-9);
+  iv.sort((x,y)=>x[0]-y[0]);
+  const m=[]; for(const v of iv){ if(m.length&&v[0]<=m[m.length-1][1]) m[m.length-1][1]=Math.max(m[m.length-1][1],v[1]); else m.push(v.slice()); }
+  if(path.closed&&m.length>1&&m[m.length-1][1]-L>=m[0][0]){ const l=m.pop(); m[0]=[l[0]-L,Math.max(m[0][1],l[1]-L)]; }
+  const tabLen=m.reduce((t,[a,b])=>t+b-a,0);
+  if(tabLen>=L-1e-6) return {runs:[],tabs:[path.closed?sliceLoop(pts,c,L,0,L):pts],cut:true};
+  const runs=[],tabs=[];
+  if(path.closed){
+    m.forEach(([a,b],k)=>{ tabs.push(sliceLoop(pts,c,L,a,b)); const na=k+1<m.length?m[k+1][0]:m[0][0]+L; if(na-b>1e-6) runs.push(sliceLoop(pts,c,L,b,na)); });
+  } else {
+    let s=0; for(const [a,b] of m){ if(a-s>1e-6) runs.push(slicePath(pts,c,s,a)); tabs.push(slicePath(pts,c,a,b)); s=b; }
+    if(L-s>1e-6) runs.push(slicePath(pts,c,s,L));
+  }
+  return {runs,tabs,cut:true};
+}
+// Nearest point on a path: distance and arc length.
+function nearestOnPath(pts,[px,py]){
+  let best={d:Infinity,s:0},acc=0;
+  for(let i=1;i<pts.length;i++){const [ax,ay]=pts[i-1],[bx,by]=pts[i],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy,len=Math.sqrt(L2),
+    t=L2?clamp(((px-ax)*dx+(py-ay)*dy)/L2,0,1):0,d=Math.hypot(px-ax-t*dx,py-ay-t*dy);
+    if(d<best.d) best={d,s:acc+t*len}; acc+=len}
+  return {...best,L:acc};
+}
+// Tab layout of a layer in its own (unscaled) units; null when it has no tabs or is not a cut layer.
+const hasTabs=o=>o.type==='vector'&&o.mode==='line'&&o.tabs?.length>0;
+function layerTabs(o){
+  if(!hasTabs(o)) return null; const w=(o.tabWidth??1)/o.scale;
+  return o.paths.map((p,idx)=>tabbedRuns(p,o.tabs.filter(t=>t.p===idx).map(t=>t.f),w));
+}
+
+// A layer's placement: x,y = top-left of its unrotated box, scale, and rot (degrees, clockwise on screen) about its centre.
+function layerXf(o){
+  const w=o.w0*o.scale,h=o.h0*o.scale,cx=o.x+w/2,cy=o.y+h/2,a=(o.rot||0)*Math.PI/180,c=Math.cos(a),sn=Math.sin(a);
+  return {w,h,cx,cy,a,
+    f:(px,py)=>{const ux=px*o.scale-w/2,uy=py*o.scale-h/2; return [cx+ux*c-uy*sn,cy+ux*sn+uy*c]},       // layer units -> bed mm
+    inv:(x,y)=>{const dx=x-cx,dy=y-cy; return [((dx*c+dy*sn)+w/2)/o.scale,((-dx*sn+dy*c)+h/2)/o.scale]}}; // bed mm -> layer units
+}
+// Grab handles of a selected layer, in bed mm: 4 corners (0=top-left,1=top-right,2=bottom-right,3=bottom-left) + rotate knob.
+function layerHandles(o,k){ const T=layerXf(o),cs=layerCorners(o),c=Math.cos(T.a),sn=Math.sin(T.a),off=26/k;
+  const top=[(cs[0][0]+cs[1][0])/2,(cs[0][1]+cs[1][1])/2]; return {corners:cs,top,knob:[top[0]+off*sn,top[1]-off*c],T}; }
+const layerCorners=o=>{const T=layerXf(o); return [T.f(0,0),T.f(o.w0,0),T.f(o.w0,o.h0),T.f(0,o.h0)]};
+// Smooth curve through control points (centripetal Catmull-Rom). Returns one point list per segment.
+function splineSegments(c,closed){
+  const n=c.length; if(n<2) return [];
+  const P=i=>closed?c[(i%n+n)%n]:c[clamp(i,0,n-1)], segs=[], cnt=closed?n:n-1;
+  for(let i=0;i<cnt;i++){
+    const p0=P(i-1),p1=P(i),p2=P(i+1),p3=P(i+2), d=(a,b)=>Math.max(1e-4,Math.pow(Math.hypot(b[0]-a[0],b[1]-a[1]),0.5));
+    const t0=0,t1=t0+d(p0,p1),t2=t1+d(p1,p2),t3=t2+d(p2,p3);
+    const L=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]), m=clamp(Math.ceil(L/0.3),4,240), out=[];
+    for(let j=(i===0?0:1);j<=m;j++){ const t=t1+(t2-t1)*j/m, lerp=(a,b,ta,tb)=>{const u=tb===ta?0:(t-ta)/(tb-ta);return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]};
+      const A1=lerp(p0,p1,t0,t1),A2=lerp(p1,p2,t1,t2),A3=lerp(p2,p3,t2,t3),B1=lerp(A1,A2,t0,t2),B2=lerp(A2,A3,t1,t3); out.push(lerp(B1,B2,t1,t2)); }
+    segs.push(out);
+  }
+  return segs;
+}
+const splinePts=(c,closed)=>{const pts=splineSegments(c,closed).flat(); if(closed&&pts.length) pts.push(pts[0].slice()); return pts};
+// Rebuild a curve layer from control points given in bed mm.
+function curveLayer(base,ctrlD,closed){
+  const n=normalizePaths([{pts:splinePts(ctrlD,closed),closed}]);
+  return {...base,type:'vector',kind:'curve',closed,ctrl:ctrlD.map(([x,y])=>[x-n.minX,y-n.minY]),x:n.minX,y:n.minY,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,rot:0};
+}
+// Closed outlines of a layer in bed mm (used as a clip shape).
+const closedPolys=o=>{ if(!o||o.type!=='vector') return []; const T=layerXf(o); return o.paths.filter(p=>p.closed).map(p=>p.pts.map(([x,y])=>T.f(x,y))); };
+const canClip=o=>o&&o.type==='vector'&&o.paths.some(p=>p.closed);
+// 1 for raster pixels whose centre is inside the polygons (even-odd), 0 outside.
+function rasterMask(polys,cols,rows,x0,y0,lpmm){
+  const m=new Uint8Array(cols*rows), edges=[];
+  for(const pts of polys) for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1]; if(a[1]!==b[1]) edges.push(a[1]<b[1]?[a[0],a[1],b[0],b[1]]:[b[0],b[1],a[0],a[1]]);}
+  for(let r=0;r<rows;r++){ const y=y0+(r+0.5)/lpmm, xs=[];
+    for(const [ax,ay,bx,by] of edges) if(y>=ay&&y<by) xs.push(ax+(y-ay)*(bx-ax)/(by-ay));
+    xs.sort((p,q)=>p-q);
+    for(let i=0;i+1<xs.length;i+=2){ const c0=Math.max(0,Math.ceil((xs[i]-x0)*lpmm-0.5)),c1=Math.min(cols-1,Math.floor((xs[i+1]-x0)*lpmm-0.5)); for(let c=c0;c<=c1;c++) m[r*cols+c]=1; } }
+  return m;
+}
+const pathsIds=new WeakMap(); let pathsSeq=0; const pathsId=a=>{ if(!pathsIds.has(a)) pathsIds.set(a,++pathsSeq); return pathsIds.get(a); };
+
+function objectBounds(o){ if(!o.rot) return [o.x,o.y,o.x+o.w0*o.scale,o.y+o.h0*o.scale]; return bbox(layerCorners(o)); }
+const normDeg=d=>{d=((d+180)%360+360)%360-180; return Math.abs(d)<1e-9?0:+d.toFixed(4)};
+// Bounds of what actually burns: a clipped image only covers the overlap with its clip shape.
+// Exactly what burns, in bed mm: images by their burning pixels (after clipping), vectors by their real geometry.
+const clipFor=(o,all)=>o.type==='image'&&o.clipId!=null&&all?all.find(x=>x.id===o.clipId):null;
+const layerPoints=o=>{const T=layerXf(o); return o.paths.flatMap(p=>p.pts.map(([x,y])=>T.f(x,y)))};
+function burnBounds(o,all){
+  if(o.type==='image'){ try{ const R=getRaster(o,clipFor(o,all)); if(!R.burn) return null; const [x0,y0]=objectBounds(o),l=o.lpmm;
+      return [x0+R.burn[0]/l,y0+R.burn[1]/l,x0+(R.burn[2]+1)/l,y0+(R.burn[3]+1)/l]; }catch(e){ return objectBounds(o); } }
+  const pts=layerPoints(o); return pts.length?bbox(pts):null; }
+function convexHull(pts){
+  const P=[...pts].sort((a,b)=>a[0]-b[0]||a[1]-b[1]); if(P.length<3) return P;
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]), lo=[],up=[];
+  for(const p of P){ while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0) lo.pop(); lo.push(p); }
+  for(let i=P.length-1;i>=0;i--){ const p=P[i]; while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0) up.pop(); up.push(p); }
+  return lo.slice(0,-1).concat(up.slice(0,-1));
+}
+// Closed outlines to trace when framing in "outline" mode, in bed mm.
+function layerOutlines(o,all){
+  const c=clipFor(o,all); if(canClip(c)) return closedPolys(c);
+  if(o.type==='image'){ try{ const R=getRaster(o,null),[x0,y0]=objectBounds(o),l=o.lpmm,pts=[];
+      for(let r=0;r<R.rows;r++) if(R.rowFirst[r]>=0){ const xa=x0+R.rowFirst[r]/l,xb=x0+(R.rowLast[r]+1)/l,ya=y0+r/l,yb=y0+(r+1)/l; pts.push([xa,ya],[xa,yb],[xb,ya],[xb,yb]); }
+      return pts.length?[convexHull(pts)]:[]; }catch(e){ const [a,b,cx,d]=objectBounds(o); return [[[a,b],[cx,b],[cx,d],[a,d]]]; } }
+  const pts=layerPoints(o); return pts.length?[convexHull(pts)]:[]; }
+function jobBounds(objects,all){
+  if(!objects.length) return null; let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
+  for(const o of objects){const bb=burnBounds(o,all); if(!bb) continue; const [x0,y0,x1,y1]=bb; a=Math.min(a,x0);b=Math.min(b,y0);c=Math.max(c,x1);d=Math.max(d,y1)}
+  return isFinite(a)?[a,b,c,d]:null;
+}
+
+function generateGcode(objects,s){
+  const L=[`; LaserForge v${APP_VERSION} job`,'G21 ; millimetres','G90 ; absolute coordinates','M4 S0 ; dynamic laser power (requires $32=1)'];
+  let x=0,y=0,t=0,lastF=null,lastS=null; const RAPID=6000;
+  // Each shape on each pass is a "segment", so a running job can skip the shape it is burning.
+  const segOf=L.map(()=>-1), tl=L.map(()=>0), segs=[]; let cur=-1, pendT=0; // tl: estimated seconds per line
+  const push=line=>{L.push(line); segOf.push(cur); tl.push(pendT); pendT=0; const g=cur>=0&&segs[cur];
+    if(g){ g.bb[0]=Math.min(g.bb[0],x);g.bb[1]=Math.min(g.bb[1],y);g.bb[2]=Math.max(g.bb[2],x);g.bb[3]=Math.max(g.bb[3],y); if(g.pts) g.pts.push([x,y]); } };
+  const beginSeg=(key,name,passes,label,poly)=>{ cur=segs.length; segs.push({key,name,passes,label,bb:[x,y,x,y],pts:poly?[[x,y]]:null}); lastS=null; lastF=null; };
+  const endSeg=()=>{cur=-1};
+  const MY=yd=>s.origin==='bottom-left'?s.bedH-yd:yd;
+  const SV=pct=>Math.round(clamp(pct,0,100)/100*s.maxS);
+  const g0=(nx,ny)=>{const dt=Math.hypot(nx-x,ny-y)/RAPID; t+=dt; pendT=dt*60; x=nx;y=ny; push(`G0 X${f3(nx)} Y${f3(ny)}`)};
+  const g1=(nx,ny,S,F)=>{const dt=Math.hypot(nx-x,ny-y)/F; t+=dt; pendT=dt*60; let l=`G1 X${f3(nx)} Y${f3(ny)}`;
+    if(S!==lastS){l+=` S${S}`;lastS=S} if(F!==lastF){l+=` F${F}`;lastF=F} x=nx;y=ny; push(l)};
+  const rank=o=>o.type==='image'?0:o.mode==='fill'?1:2; // engrave first, cut last so parts don't drop early
+  const tabCache=new Map();
+  const byId=new Map(objects.map(o=>[o.id,o])), clipOf=o=>o.clipId!=null?byId.get(o.clipId):null;
+  const sorted=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden).sort((a,b)=>rank(a)-rank(b));
+  for(const o of sorted){
+    push(`; --- ${o.name}${o.presetLabel?` [${o.presetLabel}]`:''} (${o.type==='image'?'image':o.mode}) speed ${o.speed} power ${o.power}% passes ${o.passes}`);
+    const passTag=pass=>o.passes>1?`, pass ${pass+1}/${o.passes}`:'';
+    for(let pass=0;pass<o.passes;pass++){
+      if(o.type==='vector'&&o.mode==='line'){
+        const S=SV(o.power), tm=o.tabs?.length?(tabCache.get(o)||tabCache.set(o,layerTabs(o)).get(o)):null;
+        const T=layerXf(o), toM=pts=>pts.map(([px,py])=>{const [bx,by]=T.f(px,py); return [bx,MY(by)]});
+        const paths=tm?o.paths.flatMap((p,idx)=>tm[idx].cut?tm[idx].runs.map(r=>({idx,closed:false,pts:toM(r)})):[{idx,closed:p.closed,pts:toM(p.pts)}])
+                      :o.paths.map((p,idx)=>({idx,closed:p.closed,pts:toM(p.pts)}));
+        for(const {pts,idx} of orderPaths(paths,x,y)){
+          const nm=`${o.name}${o.paths.length>1?` part ${idx+1}`:''}`; beginSeg(`${o.id}:${idx}`,nm,o.passes,nm+passTag(pass),true);
+          g0(pts[0][0],pts[0][1]); for(let i=1;i<pts.length;i++) g1(pts[i][0],pts[i][1],S,o.speed); endSeg(); }
+      } else if(o.type==='vector'){
+        beginSeg(String(o.id),o.name,o.passes,o.name+passTag(pass),false);
+        const S=SV(o.power);
+        const T=layerXf(o), polys=o.paths.map(p=>p.pts.map(([px,py])=>T.f(px,py)));
+        for(const row of scanFill(polys,Math.max(0.02,o.interval))){
+          const Y=MY(row.y);
+          for(const [a,b] of row.segs){ g0(a,Y); g1(b,Y,S,o.speed); }
+        }
+        endSeg();
+      } else {
+        beginSeg(String(o.id),o.name,o.passes,o.name+passTag(pass),false);
+        const R=getRaster(o,clipOf(o)),px=1/o.lpmm,ov=Math.max(0,s.overscan),minP=Math.min(o.minPower||0,o.power),[ox,oy]=objectBounds(o);
+        const val=v=>v<=0.001?0:SV(minP+v*(o.power-minP)); let n=0;
+        for(let r=0;r<R.rows;r++){
+          const off=r*R.cols; let first=-1,last=-1;
+          for(let c=0;c<R.cols;c++) if(R.data[off+c]>0.001){if(first<0)first=c;last=c}
+          if(first<0) continue;
+          const Y=MY(oy+(r+0.5)*px), ltr=(n++%2===0);
+          const runs=[]; let c=first;
+          while(c<=last){const v=val(R.data[off+c]); let e=c; while(e+1<=last&&val(R.data[off+e+1])===v) e++; runs.push([c,e,v]); c=e+1;}
+          if(ltr){ const sx=ox+first*px,ex=ox+(last+1)*px;
+            g0(clamp(sx-ov,0,s.bedW),Y); g1(sx,Y,0,o.speed);
+            for(const [a,b,v] of runs) g1(ox+(b+1)*px,Y,v,o.speed);
+            g1(clamp(ex+ov,0,s.bedW),Y,0,o.speed);
+          } else { const sx=ox+(last+1)*px,ex=ox+first*px;
+            g0(clamp(sx+ov,0,s.bedW),Y); g1(sx,Y,0,o.speed);
+            for(let i=runs.length-1;i>=0;i--){const [a,b,v]=runs[i]; g1(ox+a*px,Y,v,o.speed);}
+            g1(clamp(ex-ov,0,s.bedW),Y,0,o.speed);
+          }
+        }
+        endSeg();
+      }
+    }
+  }
+  // Tabs (sprues) are cut last of all, so every part stays held until the very end.
+  const tabJobs=[];
+  for(const o of sorted){ if(!hasTabs(o)||o.cutTabsAtEnd===false) continue;
+    const tm=tabCache.get(o)||layerTabs(o);
+    const T=layerXf(o); tm.forEach((r,idx)=>r.tabs.forEach(tp=>tabJobs.push({o,idx,pts:tp.map(([px,py])=>{const [bx,by]=T.f(px,py); return [bx,MY(by)]})}))); }
+  if(tabJobs.length){
+    push('; --- Cut tabs');
+    const n={}; const left=[...tabJobs];
+    while(left.length){ // nearest tab next
+      let bi=0,bd=Infinity,rev=false;
+      left.forEach((t,i)=>{const a=t.pts[0],b=t.pts[t.pts.length-1],da=Math.hypot(a[0]-x,a[1]-y),db=Math.hypot(b[0]-x,b[1]-y); if(da<bd){bd=da;bi=i;rev=false} if(db<bd){bd=db;bi=i;rev=true}});
+      const t=left.splice(bi,1)[0],o=t.o,S=SV(o.power); n[o.id]=(n[o.id]||0)+1;
+      const pts=rev?[...t.pts].reverse():t.pts;
+      beginSeg(`${o.id}:tab:${n[o.id]}`,`${o.name} tab ${n[o.id]}`,1,`${o.name} tab ${n[o.id]}`,true);
+      g0(pts[0][0],pts[0][1]);
+      for(let pass=0;pass<o.passes;pass++){ const seq=pass%2?[...pts].reverse():pts; for(let i=1;i<seq.length;i++) g1(seq[i][0],seq[i][1],S,o.speed); }
+      endSeg();
+    }
+  }
+  push('M5 ; laser off'); push('G0 X0 Y0');
+  return {gcode:L.join('\n'),seconds:t*60,lines:L.length,L,segOf,tl,segs};
+}
+// How far the head is from a segment's path, and whether the closest point is the very end (shape finished).
+function segDistance(g,[px,py]){
+  if(g.pts&&g.pts.length>1){ let d=Infinity,atEnd=false; const n=g.pts.length;
+    for(let i=1;i<n;i++){const [ax,ay]=g.pts[i-1],[bx,by]=g.pts[i],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy,
+      t=L2?clamp(((px-ax)*dx+(py-ay)*dy)/L2,0,1):0, di=Math.hypot(px-ax-t*dx,py-ay-t*dy);
+      if(di<d-1e-6){d=di; atEnd=i===n-1&&t>0.999}}
+    return {d,atEnd}; }
+  const [x0,y0,x1,y1]=g.bb; return {d:Math.hypot(Math.max(x0-px,0,px-x1),Math.max(y0-py,0,py-y1)),atEnd:false};
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// True when keyboard focus is in a text box or dropdown (so shortcuts should not fire); checkboxes and buttons don't count.
+const isTyping=()=>{const el=document.activeElement; if(!el) return false; if(el.isContentEditable||el.tagName==='TEXTAREA'||el.tagName==='SELECT') return true;
+  return el.tagName==='INPUT'&&!['checkbox','radio','button','submit','file','range','color'].includes(el.type)};
+function frameGcode(objects,s,all,mode='box'){
+  const MY=yd=>s.origin==='bottom-left'?s.bedH-yd:yd;
+  const S=Math.round(clamp(s.framePower,0,100)/100*s.maxS), F=s.frameSpeed;
+  let loops;
+  if(mode==='outline'){ loops=objects.flatMap(o=>layerOutlines(o,all)).filter(p=>p.length>=2); if(!loops.length) return null; }
+  else { const b=jobBounds(objects,all); if(!b) return null; loops=[[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]]]; }
+  const L=['G21','G90',S>0?'M3 S0':'M4 S0']; let x=0,y=0; const left=loops.map(l=>l.map(([px,py])=>[px,MY(py)]));
+  while(left.length){ // nearest loop next, starting at its nearest point
+    let bi=0,bk=0,bd=Infinity; left.forEach((l,i)=>l.forEach(([px,py],k)=>{const d=Math.hypot(px-x,py-y); if(d<bd){bd=d;bi=i;bk=k}}));
+    const l=left.splice(bi,1)[0], seq=l.slice(bk).concat(l.slice(0,bk)); seq.push(seq[0]);
+    L.push(`G0 X${f3(seq[0][0])} Y${f3(seq[0][1])}`); let first=true;
+    for(const [px,py] of seq.slice(1)){ L.push(`G1 X${f3(px)} Y${f3(py)}${first?` S${S} F${F}`:''}`); first=false; }
+    [x,y]=seq[0]; }
+  L.push('M5'); return L;
+}
+/* Spots: visit points and flash a low-power dot at each (needs laser mode, $32=1).
+   In laser mode GRBL only fires while in G1 mode, so each flash is "G1 + M3" with no move, a dwell, then M5. */
+function spotGcode(spots,s){
+  const S=Math.round(clamp(s.spotPower,0,10)/100*s.maxS), on=(Math.max(20,s.spotOn)/1000).toFixed(2), off=(Math.max(20,s.spotOff)/1000).toFixed(2);
+  const L=['G21','G90','M5'];
+  spots.forEach((p,i)=>{
+    L.push(`G0 X${f3(p.x)} Y${f3(p.y)}`);
+    for(let k=0;k<Math.max(1,s.spotFlashes);k++) L.push(`G1 F1000 M3 S${S}`,`G4 P${on}`,'M5',`G4 P${off}`);
+    if(i<spots.length-1&&s.spotPause>0) L.push(`G4 P${(+s.spotPause).toFixed(1)}`);
+  });
+  L.push('M5'); return L;
+}
+const fmtTime=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h?`${h}h ${m}m`:m?`${m}m ${s}s`:`${s}s`};
+
+/* ---------------- GRBL serial link ---------------- */
+function parseStatus(line){
+  const parts=line.slice(1,-1).split('|'); const st={state:parts[0]};
+  for(const p of parts.slice(1)){const i=p.indexOf(':'); if(i<0) continue; const k=p.slice(0,i),n=p.slice(i+1).split(',').map(Number);
+    if(k==='MPos')st.mpos=n; else if(k==='WPos')st.wpos=n; else if(k==='WCO')st.wco=n; else if(k==='FS'||k==='F')st.fs=n;}
+  return st;
+}
+const PLANNER_DEPTH=15; // moves GRBL keeps queued ahead of the one it is executing
+class Grbl{
+  constructor(h){this.h=h;this.port=null;this.reset()}
+  reset(){this.queue=[];this.inflight=[];this.used=0;this.job=null;this.paused=false;this.skipping=false;this.expectReset=false}
+  get connected(){return !!this.port}
+  async connect(baud){
+    this.port=await navigator.serial.requestPort();
+    await this.port.open({baudRate:baud});
+    this.writer=this.port.writable.getWriter(); this.wco=[0,0,0];
+    this.heard=false; this.raw='';
+    this.readLoop(); this.poll=setInterval(()=>this.rt('?'),250);
+    const info=this.port.getInfo?.()||{};
+    this.h.log(`Port opened at ${baud} baud${info.usbVendorId?` (USB ${info.usbVendorId.toString(16).padStart(4,'0')}:${(info.usbProductId||0).toString(16).padStart(4,'0')})`:''}. Waiting for GRBL…`,'sy');
+    if(!info.usbVendorId) this.h.log('Warning: this port is not a USB device (probably Bluetooth or a built-in COM port). The laser is almost certainly a different port. Disconnect and pick the one that says USB-SERIAL or CH340.','er');
+    setTimeout(()=>this.rt('\r\n'),400);
+    setTimeout(()=>{ if(this.port&&!this.heard) this.rt('\x18'); },1500); // soft reset makes GRBL print its banner
+    setTimeout(()=>{ if(!this.port||this.heard) return;
+      if(this.raw) this.h.log(`Got data but it isn't GRBL text: ${JSON.stringify(this.raw.slice(0,60))}. This usually means the baud rate is wrong. Disconnect, pick 115200, and connect again.`,'er');
+      else this.h.log('The port opened but the laser sent nothing back. Check: (1) the laser is powered on, not just plugged into USB; (2) baud is 115200; (3) you picked the right port (unplug the laser, reconnect, and see which one disappears).','er');
+    },4000);
+  }
+  async disconnect(){
+    clearInterval(this.poll);
+    try{await this.reader?.cancel()}catch(e){}
+    try{this.writer?.releaseLock()}catch(e){}
+    try{await this.port?.close()}catch(e){}
+    this.port=null; this.reset(); this.h.closed();
+  }
+  async readLoop(){
+    const dec=new TextDecoder(); let buf='';
+    this.reader=this.port.readable.getReader();
+    try{ for(;;){ const {value,done}=await this.reader.read(); if(done) break;
+        const chunk=dec.decode(value,{stream:true}); if(!this.heard&&this.raw.length<200) this.raw+=chunk; buf+=chunk; let i;
+        while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim(); buf=buf.slice(i+1); if(line) this.onLine(line);} } }
+    catch(e){ this.h.log('Serial read stopped: '+e.message,'er'); }
+    finally{ try{this.reader.releaseLock()}catch(e){} if(this.port){clearInterval(this.poll); this.port=null; this.reset(); this.h.closed();} }
+  }
+  onLine(line){
+    if(!this.heard&&(line[0]==='<'||line==='ok'||/^(Grbl|error|ALARM|\[)/.test(line))){ this.heard=true; this.h.log('GRBL is responding. Ready.','sy'); }
+    if(line[0]==='<'){const st=parseStatus(line); if(st.wco) this.wco=st.wco;
+      if(!st.wpos&&st.mpos) st.wpos=st.mpos.map((v,i)=>v-(this.wco[i]||0));
+      this.state=st.state; if(st.wpos) this.pos=st.wpos; this.statusAt=Date.now();
+      const j=this.job; if(j&&j.sent&&!j.done&&!j.aborted&&/^Idle/.test(st.state)){ j.done=true; j.finished=Date.now(); this.h.log(`Job finished (${fmtTime((Date.now()-j.started)/1000)}).`,'sy'); }
+      this.h.status(st); return;}
+    if(this.skipping&&/^ALARM/.test(line)) this.skipAlarm=line;
+    if(line==='ok'||line.startsWith('error')){
+      const sent=this.inflight.shift(); if(sent) this.used-=sent.len;
+      if(line.startsWith('error')){ this.h.log(`${line}  ← ${sent?sent.text:'?'}`,'er'); if(sent?.job&&this.job) this.job.errors++; }
+      if(sent?.job&&this.job&&!sent.stale){ this.job.acked++; this.job.estDone+=sent.t||0;
+        const q=this.job.recent; q.push(sent.t||0); if(q.length>PLANNER_DEPTH) q.shift(); this.job.estLead=q.reduce((a,b)=>a+b,0);
+        if(this.job.acked>=this.job.total) this.job.sent=true; }
+      this.pump(); return;
+    }
+    if(line.startsWith('Grbl ')){ this.queue=[];this.inflight=[];this.used=0;
+      if(this.expectReset){ this.resetSeen=true; return; }
+      if(this.job&&!this.job.done) this.job.aborted=true; }
+    this.h.log(line);
+  }
+  write(str){ return this.writer.write(new TextEncoder().encode(str)).catch(e=>this.h.log('Write failed: '+e.message,'er')); }
+  rt(ch){ if(this.port) this.write(ch); }
+  send(text,job=false,seg=-1,t=0){ this.queue.push({text,job,seg,t}); this.pump(); }
+  pump(){
+    while(this.queue.length){ const t=this.queue[0],len=t.text.length+1;
+      if(this.used+len>127&&this.inflight.length) break;
+      this.queue.shift(); this.used+=len; this.inflight.push({...t,len}); this.write(t.text+'\n'); }
+  }
+  startJob(lines,segs=[]){
+    const ls=lines.map(l=>typeof l==='string'?{text:l,seg:-1,t:0}:l);
+    this.job={total:ls.length,acked:0,base:0,errors:0,started:Date.now(),sent:false,done:false,aborted:false,lines:ls,segs,segCount:segs.length,skipped:new Set(),skipCount:0,
+      estDone:0,estLead:0,recent:[],estTotal:ls.reduce((a,l)=>a+(l.t||0),0)};
+    this.paused=false; for(const l of ls) this.send(l.text,true,l.seg,l.t||0); }
+  async waitFor(cond,ms){ const end=Date.now()+ms; while(Date.now()<end){ if(cond()) return true; await sleep(40); } return cond(); }
+  /* Stop burning the shape the head is on (and that shape's later passes), then carry on with the rest.
+     GRBL already holds upcoming moves in its planner, so: feed hold -> find the shape from the head
+     position -> soft reset while held (GRBL keeps its position) -> resend what is left without that shape. */
+  async skipShape(){
+    const j=this.job; if(!j||j.done||j.aborted||this.skipping||!j.segs.length) return null;
+    this.skipping=true; this.skipAlarm=null;
+    try{
+      this.rt('!');
+      if(!await this.waitFor(()=>/^(Hold:0|Idle)/.test(this.state||''),8000)) throw new Error('The laser did not come to a stop, so nothing was skipped. The job is paused; press Resume or Stop.');
+      const t0=Date.now(); await this.waitFor(()=>this.statusAt>t0+50,1500); // a fresh position after stopping
+      const pos=this.pos||[0,0], acked=j.acked-j.base;
+      // only shapes that reached GRBL's buffer can be burning; prefer the earliest unfinished one on a tie
+      const lo=Math.max(0,acked-120), hi=Math.min(j.lines.length-1,Math.max(0,acked-1));
+      const cands=[]; const seen=new Set();
+      for(let i=lo;i<=hi;i++){ const sg=j.lines[i].seg; if(sg<0||seen.has(sg)) continue; seen.add(sg); cands.push({sg,...segDistance(j.segs[sg],pos)}); }
+      const dmin=Math.min(...cands.map(c=>c.d)), near=cands.filter(c=>c.d<=dmin+0.05);
+      const pick=near.find(c=>!c.atEnd)||near[near.length-1];
+      const best=pick?pick.sg:-1;
+      if(best<0) throw new Error("Couldn't tell which shape is burning, so nothing was skipped. The job is paused; press Resume or Stop.");
+      const g=j.segs[best]; j.skipped.add(g.key);
+      let last=-1; j.lines.forEach((l,i)=>{if(l.seg===best) last=i});
+      const rest=j.lines.slice(last+1).filter(l=>l.seg<0||!j.skipped.has(j.segs[l.seg].key));
+      const nextSeg=rest.find(l=>l.seg>=0);
+      // soft reset while held: clears GRBL's buffers, keeps position
+      for(const x of this.inflight) x.stale=true;
+      this.expectReset=true; this.resetSeen=false; this.queue=[]; this.inflight=[]; this.used=0;
+      this.rt('\x18');
+      const back=await this.waitFor(()=>this.resetSeen,5000); this.expectReset=false;
+      if(!back){ j.aborted=true; throw new Error('GRBL did not come back after the reset. The job was stopped; check the machine and home it.'); }
+      await this.waitFor(()=>this.statusAt>Date.now()-200&&this.state,1000); await sleep(150);
+      if(this.skipAlarm||/^Alarm/.test(this.state||'')){ j.aborted=true; throw new Error(`GRBL raised an alarm during the skip${this.skipAlarm?` (${this.skipAlarm})`:''}. The job was stopped; home the machine before continuing.`); }
+      if(j.aborted) return null; // Stop was pressed meanwhile
+      const lines=[{text:'G21',seg:-1},{text:'G90',seg:-1},{text:'M4 S0',seg:-1},...rest];
+      j.lines=lines; j.base=j.acked; j.total=j.acked+lines.length; j.sent=false; j.skipCount++; this.paused=false;
+      j.estTotal=j.estDone+lines.reduce((a,l)=>a+(l.t||0),0); j.recent=[]; j.estLead=0; // the reset emptied GRBL's planner
+      for(const l of lines) this.send(l.text,true,l.seg,l.t||0);
+      return {label:g.passes>1?`${g.name} and its remaining passes`:g.name,next:nextSeg?j.segs[nextSeg.seg].label:null};
+    } finally { this.skipping=false; this.expectReset=false; }
+  }
+  hold(){ this.rt('!'); this.paused=true; }
+  resume(){ this.rt('~'); this.paused=false; }
+  stop(){ if(this.job) this.job.aborted=true; this.expectReset=false; this.rt('!'); this.queue=[]; setTimeout(()=>{ this.rt('\x18'); this.inflight=[]; this.used=0; if(this.job) this.job.aborted=true; this.paused=false; },250); }
+}
+
+/* ---------------- Material library ---------------- */
+const PRESET_FIELDS={line:['speed','power','passes'],fill:['speed','power','passes','interval'],image:['speed','power','passes','lpmm','dither','minPower']};
+const OP_LABEL={line:'Cut / score',fill:'Fill',image:'Image'};
+const OP_SHORT={line:'Line',fill:'Fill',image:'Image'};
+const opOf=o=>o.type==='image'?'image':o.mode;
+const pick=(o,ks)=>Object.fromEntries(ks.map(k=>[k,o[k]]));
+const fmtT=t=>String(+(+t).toFixed(3));
+const keyOf=p=>`${p.material.toLowerCase()}|${+p.thickness||0}|${p.title.toLowerCase()}`;
+const presetLabel=p=>`${p.material}${p.thickness>0?` ${fmtT(p.thickness)}mm`:''} › ${p.title}`;
+const fitsLayer=(p,o)=>!!o&&(p.op==='image')===(o.type==='image');
+const presetMatches=(p,o)=>p.op===opOf(o)&&PRESET_FIELDS[p.op].every(k=>p[k]===o[k]);
+function splitLegacy(name,op){ // v0.4 kept everything in one name: "Bamboo 5mm · Cutting"
+  const m=/^(.*?)(?:\s+(\d+(?:\.\d+)?)\s*mm)?\s+·\s+(.+)$/.exec(name.trim());
+  return m?{material:m[1].trim(),thickness:m[2]?+m[2]:0,title:m[3].trim()}:{material:name.trim(),thickness:0,title:OP_LABEL[op]};
+}
+function cleanPreset(r){
+  if(!r||typeof r.material!=='string'||!r.material.trim()||!PRESET_FIELDS[r.op]) return null;
+  let {material,thickness,title}=r;
+  if(typeof title!=='string'||!title.trim()) ({material,thickness,title}=splitLegacy(material,r.op));
+  const t=Number(thickness);
+  const p={material:material.trim().slice(0,100),thickness:t>0?Math.round(t*1000)/1000:0,title:title.trim().slice(0,100),
+    op:r.op,notes:typeof r.notes==='string'?r.notes.slice(0,500):''};
+  for(const k of PRESET_FIELDS[r.op]){
+    if(k==='dither'){p.dither=['floyd','threshold','grayscale'].includes(r.dither)?r.dither:'floyd'}
+    else{const v=Number(r[k]); if(!isFinite(v)) return null; p[k]=k==='passes'?Math.max(1,Math.round(v)):v}
+  }
+  return p;
+}
+function groupPresets(list){
+  const cmp=(a,b)=>a.localeCompare(b,undefined,{sensitivity:'base',numeric:true});
+  const mats=new Map();
+  for(const p of [...list].sort((a,b)=>cmp(a.material,b.material)||a.thickness-b.thickness||cmp(a.title,b.title))){
+    const mk=p.material.toLowerCase();
+    if(!mats.has(mk)) mats.set(mk,{key:mk,material:p.material,count:0,thick:new Map()});
+    const g=mats.get(mk); g.count++;
+    if(!g.thick.has(p.thickness)) g.thick.set(p.thickness,{t:p.thickness,items:[]});
+    g.thick.get(p.thickness).items.push(p);
+  }
+  return [...mats.values()].map(g=>({...g,thick:[...g.thick.values()]}));
+}
+const describePreset=p=>{
+  let t=`${p.speed} mm/m · ${p.power}%`;
+  if(p.passes>1) t+=` · ×${p.passes}`;
+  if(p.op==='fill') t+=` · ${p.interval} mm`;
+  if(p.op==='image') t+=` · ${p.lpmm} l/mm · ${{floyd:'dither',threshold:'threshold',grayscale:'grayscale'}[p.dither]}${p.dither==='grayscale'&&p.minPower?` min ${p.minPower}%`:''}`;
+  return t;
+};
+const loadJSON=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}};
+const saveJSON=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+
+const store={
+  mode:'browser',
+  async init(){
+    if(/^https?:$/.test(location.protocol)){
+      try{const r=await fetch('/api/presets',{cache:'no-store'}); if(r.ok){this.mode='sqlite'; return await r.json();}}catch(e){}
+    }
+    return this.localAll();
+  },
+  localAll(){const v=loadJSON('laserforge.presets',[]); return (Array.isArray(v)?v:[]).map(x=>{const p=cleanPreset(x); return p&&{...p,id:x.id}}).filter(Boolean)},
+  localPut(list){try{localStorage.setItem('laserforge.presets',JSON.stringify(list))}catch(e){throw new Error('This browser would not save the library (storage blocked).')}},
+  async api(method,url,body){
+    const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||`Server error ${r.status}`);
+    return j;
+  },
+  async upsert(p,list){ // create, or replace the preset with the same material + thickness + name
+    if(this.mode==='sqlite') return this.api('POST','/api/presets',p);
+    const old=list.find(x=>keyOf(x)===keyOf(p));
+    const saved={...p,id:old?old.id:Date.now()+Math.floor(Math.random()*1000)};
+    this.localPut(list.filter(x=>x.id!==saved.id).concat(saved)); return saved;
+  },
+  async update(id,p,list){
+    if(this.mode==='sqlite') return this.api('PUT','/api/presets/'+id,p);
+    if(list.some(x=>x.id!==id&&keyOf(x)===keyOf(p))) throw new Error('Another preset already has that material, thickness and name');
+    const saved={...p,id}; this.localPut(list.map(x=>x.id===id?saved:x)); return saved;
+  },
+  async remove(id,list){
+    if(this.mode==='sqlite'){try{await this.api('DELETE','/api/presets/'+id)}catch(e){if(!/no longer|404/.test(e.message)) throw e}}
+    else this.localPut(list.filter(x=>x.id!==id));
+  }
+};
+
+/* Layer panel: pick a preset, grouped by material and thickness */
+function PresetPicker({sel,presets,onAssign,onSaveNew}){
+  const fits=presets.filter(p=>fitsLayer(p,sel));
+  const linked=presets.find(p=>p.id===sel.presetId);
+  const cur=linked&&presetMatches(linked,sel)?linked:null;
+  const placeholder=!fits.length?(sel.type==='image'?'No image presets yet':'No vector presets yet')
+    :linked?`Edited from ${presetLabel(linked)}`:'None';
+  return html`<div style=${{marginBottom:10}}>
+    <label className="field"><span>Material</span>
+      <select className="picker" value=${cur?String(cur.id):''} onChange=${e=>{const p=fits.find(x=>String(x.id)===e.target.value); if(p) onAssign(p)}}>
+        <option value="">${placeholder}</option>
+        ${groupPresets(fits).flatMap(g=>g.thick.map(th=>html`<optgroup key=${g.key+'|'+th.t} label=${g.material+(th.t?` · ${fmtT(th.t)} mm`:'')}>
+          ${th.items.map(p=>html`<option key=${p.id} value=${String(p.id)}>${p.title}${sel.type!=='image'?`  (${OP_SHORT[p.op]})`:''}</option>`)}
+        </optgroup>`))}
+      </select></label>
+    ${cur?.notes?html`<div className="meta" style=${{margin:'0 0 6px'}}>${cur.notes}</div>`:null}
+    <button style=${{width:'100%'}} onClick=${onSaveNew}>Save layer as new preset…</button>
+  </div>`;
+}
+
+function PresetForm({form,setForm,materials,onSave}){
+  const set=p=>setForm({...form,...p});
+  const key=e=>{if(e.key==='Enter')onSave();if(e.key==='Escape')setForm(null)};
+  return html`<div className="card">
+    <div className="cardh">${form.mode==='new'?`New preset from layer · ${OP_LABEL[form.op]}`:'Edit preset'}</div>
+    <label className="field"><span>Material</span>
+      <input type="text" className="wide2" list="lf-materials" placeholder="e.g. Basswood / Plywood" value=${form.material} autoFocus
+        onChange=${e=>set({material:e.target.value})} onKeyDown=${key}/></label>
+    <datalist id="lf-materials">${materials.map(m=>html`<option key=${m} value=${m}/>`)}</datalist>
+    <label className="field"><span>Thickness</span><div className="inp">
+      <input type="number" step="0.1" min="0" placeholder="none" value=${form.thickness} onChange=${e=>set({thickness:e.target.value})} onKeyDown=${key}/><em>mm</em></div></label>
+    <label className="field"><span>Name</span>
+      <input type="text" className="wide2" placeholder="e.g. Cutting" value=${form.title} onChange=${e=>set({title:e.target.value})} onKeyDown=${key}/></label>
+    <label className="field"><span>Notes</span>
+      <input type="text" className="wide2" placeholder="optional" value=${form.notes} onChange=${e=>set({notes:e.target.value})} onKeyDown=${key}/></label>
+    <div className="row" style=${{marginTop:8}}>
+      <button className="primary grow" disabled=${!form.material.trim()} onClick=${onSave}>${form.mode==='new'?'Save preset':'Save changes'}</button>
+      <button onClick=${()=>setForm(null)}>Cancel</button>
+    </div>
+  </div>`;
+}
+
+/* Right panel: Material › Thickness › Preset tree */
+function Library({presets,storeMode,open,setOpen,sel,picked,setPicked,expanded,toggleExpanded,form,setForm,
+                  onAssign,onSaveForm,onUpdateFromLayer,onDelete,onExport,onImport}){
+  const importRef=useRef(); const [q,setQ]=useState('');
+  const needle=q.trim().toLowerCase();
+  const shown=needle?presets.filter(p=>`${presetLabel(p)} ${OP_LABEL[p.op]} ${p.notes}`.toLowerCase().includes(needle)):presets;
+  const groups=groupPresets(shown);
+  const p=presets.find(x=>x.id===picked);
+  const materials=groupPresets(presets).map(g=>g.material);
+  const why=p&&!fitsLayer(p,sel)?(!sel?'Select a layer to assign this preset.':p.op==='image'?'This is an image preset; select an image layer.':'This is a vector preset; select an SVG layer.'):null;
+  return html`<section className="lib">
+    <div className="libhead" onClick=${()=>setOpen(!open)}>
+      <span className="caret">${open?'▾':'▸'}</span><h3 style=${{margin:0}}>Material library</h3><span className="count">${presets.length}</span>
+    </div>
+    ${open?html`<div>
+      <div className="store">${storeMode==='sqlite'?html`Saved to <b>SQLite</b> (laserforge.db)`:'Saved in this browser only. Run laserforge_server.py to keep it in SQLite.'}</div>
+      ${presets.length?html`<input type="text" className="wide" placeholder="Search materials…" value=${q} onChange=${e=>setQ(e.target.value)}/>`:null}
+      <div className="tree">
+        ${groups.map(g=>{const isOpen=!!needle||expanded.has(g.key); return html`<div key=${g.key}>
+          <div className="node mat" onClick=${()=>toggleExpanded(g.key)}>
+            <span className="caret">${isOpen?'▾':'▸'}</span><span className="grow">${g.material}</span><span className="count">${g.count}</span></div>
+          ${isOpen?g.thick.map(th=>html`<div key=${th.t}>
+            <div className="node thick">${th.t?`${fmtT(th.t)} mm`:'No thickness'}</div>
+            ${th.items.map(x=>html`<div key=${x.id} className=${'node leaf'+(x.id===picked?' on':'')+(sel&&x.id===sel.presetId?' linked':'')}
+                title=${x.notes||''} onClick=${()=>setPicked(x.id)} onDoubleClick=${()=>fitsLayer(x,sel)&&onAssign(x)}>
+              <span className=${'dot '+x.op}></span>
+              <div className="grow"><div>${x.title}</div><div className="vals mono">${describePreset(x)}</div></div>
+            </div>`)}
+          </div>`):null}
+        </div>`})}
+        ${!presets.length?html`<div className="empty">No presets yet. Dial in a layer that burns well, then click "New from layer", or import a library.</div>`
+          :!groups.length?html`<div className="empty">Nothing matches "${q}".</div>`:null}
+      </div>
+      ${form?html`<${PresetForm} form=${form} setForm=${setForm} materials=${materials} onSave=${onSaveForm}/>`
+        :p?html`<div className="card">
+          <div className="cardh">${presetLabel(p)}</div>
+          <div className="meta">${OP_LABEL[p.op]} · ${describePreset(p)}</div>
+          ${p.notes?html`<div className="meta" style=${{marginTop:4}}>${p.notes}</div>`:null}
+          <div className="row" style=${{marginTop:8}}>
+            <button className="primary grow" disabled=${!fitsLayer(p,sel)} onClick=${()=>onAssign(p)}>Assign to layer</button>
+            <button className="grow" disabled=${!fitsLayer(p,sel)} title="Replace this preset's settings with the selected layer's" onClick=${()=>onUpdateFromLayer(p)}>Update from layer</button>
+          </div>
+          <div className="row">
+            <button className="grow" onClick=${()=>setForm({mode:'edit',id:p.id,op:p.op,material:p.material,thickness:p.thickness?String(p.thickness):'',title:p.title,notes:p.notes||''})}>Edit name / notes</button>
+            <button className="danger" onClick=${()=>onDelete(p)}>Delete</button>
+          </div>
+          ${why?html`<div className="meta" style=${{marginTop:6}}>${why}</div>`:null}
+        </div>`:null}
+      <div className="row" style=${{marginTop:10}}>
+        <button className="grow" disabled=${!sel} title=${sel?'':'Select a layer first'} onClick=${()=>setForm(newForm(sel,presets.find(x=>x.id===sel.presetId)))}>New from layer</button>
+        <button disabled=${!presets.length} onClick=${onExport}>Export</button>
+        <button onClick=${()=>importRef.current.click()}>Import</button>
+        <input ref=${importRef} type="file" accept=".json,application/json" hidden onChange=${e=>{if(e.target.files[0]) onImport(e.target.files[0]); e.target.value=''}}/>
+      </div>
+    </div>`:null}
+  </section>`;
+}
+const newForm=(sel,linked)=>({mode:'new',op:opOf(sel),material:linked?.material||'',thickness:linked?.thickness?String(linked.thickness):'',title:'',notes:''});
+
+/* ---------------- Laser via the LaserForge server ----------------
+   Same interface as Grbl, but the Python server owns the USB port and streams the G-code,
+   so a job keeps running if this browser closes or crashes. Commands are sent in order. */
+class ServerGrbl{
+  constructor(h){this.h=h;this.connected=false;this.job=null;this.paused=false;this.skipping=false;this.logSeq=null;this.chain=Promise.resolve();this.timer=null;this.fail=0;this.port=null}
+  async api(method,path,body){
+    const r=await fetch('/api/machine'+path,{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+    const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||`Server error ${r.status}`); return j; }
+  startPolling(){ if(this.timer) return;
+    const tick=async()=>{ if(this.busy) return; this.busy=true;
+      try{ await this.refresh(); if(this.fail>=3) this.h.log('Back in contact with the LaserForge server.','sy'); this.fail=0; }
+      catch(e){ if(++this.fail===3){ this.h.log('Lost contact with the LaserForge server. Is it still running? If it is, the laser keeps going.','er'); if(this.connected){this.connected=false;this.h.closed()} } }
+      finally{ this.busy=false } };
+    tick(); this.timer=setInterval(tick,250); }
+  stopPolling(){ clearInterval(this.timer); this.timer=null; }
+  apply(m){ const was=this.connected; this.connected=!!m.connected; this.port=m.port; this.paused=!!m.paused; this.skipping=!!m.skipping;
+    this.h.machine&&this.h.machine({saved:m.saved||null,homed:!!m.homed,parking:!!m.parking});
+    this.job=m.job?{...m.job,paused:!!m.paused,started:m.job.started*1000,finished:m.job.finished?m.job.finished*1000:null}:null;
+    if(this.connected&&!was) this.h.opened(m); if(!this.connected&&was) this.h.closed();
+    if(this.connected&&m.status) this.h.status(m.status); }
+  async refresh(){ const m=await this.api('GET',''); this.apply(m);
+    if(this.logSeq===null) this.logSeq=Math.max(0,(m.logSeq||0)-150); // first contact: show the recent history
+    if(m.logSeq>this.logSeq){ const l=await this.api('GET','/log?since='+this.logSeq); for(const e of l.entries) this.h.log(e.text,e.cls); this.logSeq=l.seq; } }
+  queue(fn){ const p=this.chain.then(fn); this.chain=p.catch(()=>{}); return p; }
+  post(path,body={}){ return this.queue(()=>this.api('POST',path,body)); }
+  async connect(port,baud){ this.apply(await this.post('/connect',{port,baud})); }
+  disconnect(){ return this.post('/disconnect').then(m=>this.apply(m)).catch(e=>this.h.log(e.message,'er')); }
+  send(line){ this.post('/send',{line}).catch(e=>this.h.log(e.message,'er')); }
+  rt(ch){ this.post('/realtime',{ch}).catch(e=>this.h.log(e.message,'er')); }
+  startJob(lines,segs=[],name=''){ const ls=lines.map(l=>typeof l==='string'?{text:l,seg:-1}:l);
+    this.job={total:ls.length,acked:0,errors:0,sent:false,done:false,aborted:false,skipCount:0,segCount:segs.length,paused:false,estDone:0,estTotal:ls.reduce((a,l)=>a+(l.t||0),0)};
+    this.post('/job',{lines:ls,segs,name}).then(m=>this.apply(m)).catch(e=>{ this.h.log('Could not start the job: '+e.message,'er'); if(this.job) this.job={...this.job,aborted:true}; }); }
+  hold(){ this.paused=true; this.post('/hold').catch(e=>this.h.log(e.message,'er')); }
+  resume(){ this.paused=false; this.post('/resume').catch(e=>this.h.log(e.message,'er')); }
+  stop(){ if(this.job) this.job={...this.job,aborted:true}; this.post('/stop').catch(e=>this.h.log(e.message,'er')); }
+  async skipShape(){ return (await this.post('/skip')).result; }
+  async park(){ return (await this.post('/park')).saved; }
+  async resumeSaved(force=false){ this.apply(await this.post('/resume-saved',{force})); }
+  async discardSaved(){ this.apply(await this.post('/discard-saved')); }
+}
+
+/* ---------------- UI bits ---------------- */
+function Num({label,value,onChange,step=1,min,max,unit,disabled}){
+  const [txt,setTxt]=useState(String(value)); const foc=useRef(false);
+  const show=v=>String(+(+v).toFixed(3));
+  useEffect(()=>{if(!foc.current) setTxt(show(value))},[value]);
+  return html`<label className="field"><span>${label}</span><div className="inp">
+    <input type="number" step=${step} min=${min} max=${max} disabled=${disabled} value=${txt}
+      onFocus=${()=>{foc.current=true}} onBlur=${()=>{foc.current=false;setTxt(show(value))}}
+      onChange=${e=>{setTxt(e.target.value);const v=parseFloat(e.target.value);
+        if(!isNaN(v)){let c=v;if(min!=null)c=Math.max(min,c);if(max!=null)c=Math.min(max,c);onChange(c)}}}/>
+    ${unit!=null?html`<em>${unit}</em>`:null}</div></label>`;
+}
+function Sel({label,value,onChange,options}){
+  return html`<label className="field"><span>${label}</span>
+    <select value=${value} onChange=${e=>onChange(e.target.value)}>${options.map(([v,t])=>html`<option key=${v} value=${v}>${t}</option>`)}</select></label>`;
+}
+const EYE='<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 10S5 4 10 4s8.5 6 8.5 6-3.5 6-8.5 6-8.5-6-8.5-6z"/><circle cx="10" cy="10" r="2.6"/></svg>';
+const EYE_OFF='<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 10S5 4 10 4s8.5 6 8.5 6-3.5 6-8.5 6-8.5-6-8.5-6z"/><path d="M3 17L17 3"/></svg>';
+const colorFor=o=>o.type==='image'?'#e0c08a':o.mode==='fill'?'var(--fill)':'var(--cut)';
+
+/* ---------------- Spots panel ---------------- */
+function SpotsPanel({spots,setSpots,settings,setSettings,canAddHead,canRun,canJob,canLayer,onAddHead,onJobCorners,onLayerCorners,onGo,onRun}){
+  const set=(i,p)=>setSpots(spots.map((q,j)=>j===i?{...q,...p}:q));
+  return html`<section>
+    <div className="libhead" style=${{cursor:'default'}}><h3 style=${{margin:0}}>Spots</h3>${spots.length?html`<span className="count">${spots.length}</span>`:null}</div>
+    <div className="meta" style=${{margin:'4px 0 8px'}}>Mark points on your material, then flash a dot on each to check alignment.</div>
+    <div className="row">
+      <button className="grow" disabled=${!canJob} title="Replace spots with the 4 corners of the whole job" onClick=${onJobCorners}>Job corners</button>
+      <button className="grow" disabled=${!canLayer} title="Replace spots with the selected layer's 4 corners and center" onClick=${onLayerCorners}>Layer corners + center</button>
+    </div>
+    <div className="row">
+      <button className="grow" disabled=${!canAddHead} title="Jog the head over a mark first" onClick=${onAddHead}>+ Head position</button>
+      <button className="grow" disabled=${!spots.length} onClick=${()=>setSpots([])}>Clear</button>
+    </div>
+    ${spots.length?html`<div className="spots">${spots.map((p,i)=>html`<div className="spot" key=${i}>
+        <span className="sn">${i+1}</span>
+        <span className="sl">X</span><${SpotNum} value=${p.x} onChange=${v=>set(i,{x:v})} max=${settings.bedW}/>
+        <span className="sl">Y</span><${SpotNum} value=${p.y} onChange=${v=>set(i,{y:v})} max=${settings.bedH}/>
+        <button disabled=${!canRun} title="Go here and flash" onClick=${()=>onGo(i)}>Go</button>
+        <button title="Remove" onClick=${()=>setSpots(spots.filter((_,j)=>j!==i))}>×</button>
+      </div>`)}</div>`:html`<div className="empty">No spots yet. Shift+click the bed to add one.</div>`}
+    <details style=${{marginTop:8}}>
+      <summary>Flash settings</summary>
+      <${Num} label="Flash power" value=${settings.spotPower} step=${0.5} min=${0.1} max=${10} unit="%" onChange=${v=>setSettings({spotPower:v})}/>
+      <${Num} label="Flashes per spot" value=${settings.spotFlashes} step=${1} min=${1} max=${10} unit="" onChange=${v=>setSettings({spotFlashes:Math.round(v)})}/>
+      <${Num} label="Flash on" value=${settings.spotOn} step=${50} min=${20} max=${2000} unit="ms" onChange=${v=>setSettings({spotOn:v})}/>
+      <${Num} label="Flash off" value=${settings.spotOff} step=${50} min=${20} max=${2000} unit="ms" onChange=${v=>setSettings({spotOff:v})}/>
+      <${Num} label="Pause between" value=${settings.spotPause} step=${0.5} min=${0} max=${10} unit="s" onChange=${v=>setSettings({spotPause:v})}/>
+      <div className="meta">Use the lowest power that gives a visible dot. Higher power or longer flashes will mark the material.</div>
+    </details>
+    <div className="row" style=${{marginTop:8}}>
+      <button className="primary grow" disabled=${!canRun||!spots.length} onClick=${onRun}>Run spot check</button>
+    </div>
+  </section>`;
+}
+function RotNum({value,onChange}){
+  const [txt,setTxt]=useState(String(value)); const foc=useRef(false);
+  useEffect(()=>{if(!foc.current) setTxt(String(+(+value).toFixed(2)))},[value]);
+  return html`<input type="number" step="0.5" value=${txt} style=${{width:64}}
+    onFocus=${()=>{foc.current=true}} onBlur=${()=>{foc.current=false;setTxt(String(+(+value).toFixed(2)))}}
+    onChange=${e=>{setTxt(e.target.value);const v=parseFloat(e.target.value);if(!isNaN(v))onChange(v)}}/>`;
+}
+function SpotNum({value,onChange,max}){
+  const [txt,setTxt]=useState(String(value)); const foc=useRef(false);
+  useEffect(()=>{if(!foc.current) setTxt(String(+(+value).toFixed(2)))},[value]);
+  return html`<input type="number" className="spotin" step="0.1" min="0" max=${max} value=${txt}
+    onFocus=${()=>{foc.current=true}} onBlur=${()=>{foc.current=false;setTxt(String(+(+value).toFixed(2)))}}
+    onChange=${e=>{setTxt(e.target.value);const v=parseFloat(e.target.value);if(!isNaN(v))onChange(clamp(v,0,max))}}/>`;
+}
+
+/* ---------------- Two-point alignment ---------------- */
+// Design points A,B are in bed mm (design space, y down). Material points are machine coordinates recorded from the head.
+function alignCalc(al,s){
+  if(!al.a||!al.ma) return null;
+  const toD=([x,y])=>[x,s.origin==='bottom-left'?s.bedH-y:y];
+  const A=al.a,A2=toD(al.ma);
+  if(!(al.b&&al.mb)) return {full:false,A,A2,theta:0,move:Math.hypot(A2[0]-A[0],A2[1]-A[1])};
+  const B=al.b,B2=toD(al.mb),d1=Math.hypot(B[0]-A[0],B[1]-A[1]),d2=Math.hypot(B2[0]-A2[0],B2[1]-A2[1]);
+  if(d1<1) return {error:'Points A and B on the design are too close together. Pick them far apart, e.g. tip and heel.'};
+  if(d2<1) return {error:'The two material points are too close together. Record A and B at two different spots.'};
+  let th=Math.atan2(B2[1]-A2[1],B2[0]-A2[0])-Math.atan2(B[1]-A[1],B[0]-A[0]);
+  th=Math.atan2(Math.sin(th),Math.cos(th));
+  return {full:true,A,A2,B,B2,theta:th,d1,d2,ratio:d2/d1,move:Math.hypot(A2[0]-A[0],A2[1]-A[1])};
+}
+function AlignPanel({align,setAlign,calc,settings,connected,head,canMove,hasRef,scaleRef,setScaleRef,canUndo,tool,setTool,onGo,onApply,onUndo,onFlash}){
+  const toM=([x,y])=>({x:+x.toFixed(2),y:+(settings.origin==='bottom-left'?settings.bedH-y:y).toFixed(2)});
+  const row=(k)=>{ const d=align[k], m=align['m'+k], pick='pick'+k.toUpperCase();
+    return html`<div className="arow" key=${k}>
+      <span className=${'al al'+k}>${k.toUpperCase()}</span>
+      <div className="acol">
+        <div className="aline">
+          <span className="meta">Design</span>
+          <span className="mono av">${d?`${toM(d).x}, ${toM(d).y}`:'—'}</span>
+          <button className=${tool===pick?'primary':''} onClick=${()=>setTool(tool===pick?'select':pick)} title="Click this point on the bed">${tool===pick?'Click bed…':'Pick'}</button>
+          <button disabled=${!d||!canMove} title="Move the head here (laser off)" onClick=${()=>onGo(d)}>Go</button>
+        </div>
+        <div className="aline">
+          <span className="meta">Material</span>
+          <span className="mono av">${m?`${m[0]}, ${m[1]}`:'—'}</span>
+          <button disabled=${!connected||!head} title="Jog the head over this point on your material first" onClick=${()=>setAlign({...align,['m'+k]:[+head[0].toFixed(2),+head[1].toFixed(2)]})}>Use head</button>
+          <button disabled=${!m} title="Clear" onClick=${()=>setAlign({...align,['m'+k]:null})}>×</button>
+        </div>
+      </div>
+    </div>`; };
+  const c=calc;
+  const diff=c?.full?c.d2-c.d1:0;
+  return html`<section>
+    <div className="libhead" style=${{cursor:'default'}}><h3 style=${{margin:0}}>Align to material</h3></div>
+    <div className="meta" style=${{margin:'4px 0 8px'}}>Pick two points on the design (e.g. blade tip and heel), jog to the same spots on your material, then apply.</div>
+    ${row('a')}${row('b')}
+    ${c?.error?html`<div className="anote warn">${c.error}</div>`
+      :c?html`<div className="anote">
+        ${c.full?html`Rotate <b>${Math.abs(c.theta*180/Math.PI).toFixed(2)}° ${Math.abs(c.theta)<1e-6?'':c.theta<0?'counter-clockwise':'clockwise'}</b>, move <b>${c.move.toFixed(2)} mm</b><br/>
+          Distance A–B: design ${c.d1.toFixed(2)} mm, material ${c.d2.toFixed(2)} mm
+          <span className=${Math.abs(diff)>0.5?'bad':'good'}> (${diff>=0?'+':''}${diff.toFixed(2)})</span>`
+        :html`Move <b>${c.move.toFixed(2)} mm</b> (record B too to fix rotation)`}
+      </div>`:null}
+    ${c?.full&&Math.abs(diff)>0.5&&!(hasRef&&scaleRef)?html`<div className="anote warn">The distances differ by ${Math.abs(diff).toFixed(2)} mm. Check that the head was exactly on each point${hasRef?', or tick "Scale reference" if the photo size is off':''}.</div>`:null}
+    ${hasRef&&c?.full?html`<label className="check"><input type="checkbox" checked=${scaleRef} onChange=${e=>setScaleRef(e.target.checked)}/> Scale reference photos to the measured distance</label>`:null}
+    <div className="row" style=${{marginTop:6}}>
+      <button className="primary grow" disabled=${!c||c.error} onClick=${onApply}>Apply alignment</button>
+      <button disabled=${!canUndo} onClick=${onUndo}>Undo</button>
+    </div>
+    <div className="row">
+      <button className="grow" disabled=${!canMove||!(align.ma||align.mb)} title="Flash a dot on the recorded material points" onClick=${onFlash}>Flash material points</button>
+      <button disabled=${!(align.a||align.b||align.ma||align.mb)} onClick=${()=>setAlign({a:null,b:null,ma:null,mb:null})}>Clear</button>
+    </div>
+  </section>`;
+}
+
+/* ---------------- Bed canvas ---------------- */
+const TOOLS=[
+  {id:'select',key:'v',tip:'Select and move (V)',svg:'<path d="M5 3l10 6.5-4.6 1.2L8.2 15z"/>'},
+  {id:'line',key:'l',tip:'Line (L): click points, double-click to finish',svg:'<path d="M3 15l5-9 5 6 4-9"/><circle cx="3" cy="15" r="1.3"/><circle cx="8" cy="6" r="1.3"/><circle cx="13" cy="12" r="1.3"/>'},
+  {id:'rect',key:'r',tip:'Rectangle (R)',svg:'<rect x="3" y="4.5" width="14" height="11" rx="1"/>'},
+  {id:'ellipse',key:'e',tip:'Ellipse (E)',svg:'<ellipse cx="10" cy="10" rx="7.5" ry="5.5"/>'},
+  {id:'curve',key:'c',tip:'Curve (C): click points for a smooth line, click the first point to close',svg:'<path d="M3 15C5 4 10 4 11 10s5 6 6-5"/><circle cx="3" cy="15" r="1.3"/><circle cx="11" cy="10" r="1.3"/><circle cx="17" cy="5" r="1.3"/>'},
+  {id:'pen',key:'p',tip:'Freehand (P)',svg:'<path d="M3 14c2.5-6 4.5 3 7.5-2.5S14.5 6 17 8"/>'},
+  {id:'text',key:'t',tip:'Text (T)',svg:'<path d="M4 4.5h12M10 4.5V16M7.5 16h5"/>'},
+  {id:'measure',key:'m',tip:'Measure (M): drag between two points',svg:'<path d="M3 13.5L13.5 3l3.5 3.5L6.5 17z"/><path d="M6.5 10l1.5 1.5M8.8 7.7l1.5 1.5M11.1 5.4l1.5 1.5"/>'},
+  {id:'tab',key:'b',tip:'Tabs (B): click a cut line to add a tab, click a tab to remove it',svg:'<path d="M3 10h5M12 10h5"/><path d="M8 7.5v5M12 7.5v5" stroke-width="2.4"/>'},
+];
+const TOOL_HINT={
+  line:'Click to add points. Double-click or Enter to finish, click the first point to close. Shift snaps to 15°. Esc cancels.',
+  curve:'Click points along the outline; the line bends smoothly through them. Click the first point to close the shape (needed for clipping). Double-click or Enter finishes an open curve. Esc cancels.',
+  rect:'Drag to draw a rectangle. Hold Shift for a square.',
+  ellipse:'Drag to draw an ellipse. Hold Shift for a circle.',
+  pen:'Drag to draw freehand.',
+  text:'Click where the text should start.',
+  tab:'Click a cut line to add a tab, click a tab to remove it. Tabs hold parts in place and are cut at the end of the job.',
+  measure:'Drag between two points to measure, e.g. two marks on the ruler in your photo. Drag an end to adjust. Shift snaps to 15°.',
+  pickA:'Click point A on the design, e.g. the blade tip. Zoom in for accuracy.',
+  pickB:'Click point B on the design, e.g. the heel. Pick it far from A for the best rotation.',
+};
+function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSelect,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve}){
+  const cdrag=useRef(null);
+  const selCurve=()=>{const o=objects.find(x=>x.id===selId); return o&&o.kind==='curve'&&!o.locked&&!o.hidden&&tool==='select'?o:null};
+  const ctrlAt=(sx,sy)=>{ const o=selCurve(); if(!o) return -1; const T=layerXf(o);
+    return o.ctrl.findIndex(([x,y])=>{const [bx,by]=T.f(x,y); return Math.hypot(view.ox+bx*view.k-sx,view.oy+by*view.k-sy)<=7}); };
+  const dbl=e=>{ if(isPoly(draft)){ finishLine(false); return; }
+    const o=selCurve(); if(!o) return; const r=rel(e), i=ctrlAt(r.x,r.y);
+    if(i>=0){ onCurve(o,{remove:i}); return; }
+    const [mx,my]=toMM(e), T=layerXf(o), segs=splineSegments(o.ctrl,o.closed); let best=-1,bd=Infinity;
+    segs.forEach((sg,si)=>sg.forEach(([x,y])=>{const [bx,by]=T.f(x,y),d=Math.hypot(bx-mx,by-my); if(d<bd){bd=d;best=si}}));
+    if(best>=0&&bd*view.k<=10) onCurve(o,{insert:best+1,at:[mx,my]}); };
+  const mdrag=useRef(null), xf=useRef(null); const [xfLabel,setXfLabel]=useState(null); const [hoverCur,setHoverCur]=useState(null);
+  // which grab handle (if any) is under a screen point
+  const handleAt=(sx,sy)=>{ const o=objects.find(x=>x.id===selId); if(!o||o.locked||o.hidden||tool!=='select') return null;
+    const hd=layerHandles(o,view.k),S=([x,y])=>[view.ox+x*view.k,view.oy+y*view.k];
+    const [kx,ky]=S(hd.knob); if(Math.hypot(kx-sx,ky-sy)<=8) return {o,kind:'rotate',hd};
+    for(let i=0;i<4;i++){const [hx,hy]=S(hd.corners[i]); if(Math.abs(hx-sx)<=7&&Math.abs(hy-sy)<=7) return {o,kind:'resize',i,hd};}
+    return null; };
+  const cv=useRef(),wrap=useRef(),drag=useRef(null); const [size,setSize]=useState({w:800,h:600});
+  const [draft,setDraft]=useState(null);
+  useEffect(()=>{setDraft(null)},[tool]);
+  const snap=v=>Math.round(v*10)/10;
+  const constrain=(a,p,on)=>{ if(!on||!a) return p; const dx=p[0]-a[0],dy=p[1]-a[1],L=Math.hypot(dx,dy),t=Math.round(Math.atan2(dy,dx)/(Math.PI/12))*(Math.PI/12);
+    return [snap(a[0]+L*Math.cos(t)),snap(a[1]+L*Math.sin(t))] };
+  const isPoly=d=>d&&(d.kind==='line'||d.kind==='curve');
+  const finishLine=closed=>{ if(!isPoly(draft)) return;
+    const pts=draft.pts.filter((p,i,a)=>!i||Math.hypot(p[0]-a[i-1][0],p[1]-a[i-1][1])>0.05);
+    if(draft.kind==='curve'){ if(pts.length>=2) onCreate('curve',{pts,closed:closed&&pts.length>=3}); setDraft(null); return; }
+    if(closed&&pts.length>=3) pts.push(pts[0].slice());
+    if(pts.length>=2) onCreate('poly',{pts,closed:closed&&pts.length>=4});
+    setDraft(null); };
+  useEffect(()=>{ const k=e=>{ if(isTyping()) return;
+      if(e.key==='Escape'){ if(draft) setDraft(null); else setTool('select'); }
+      else if(e.key==='Enter'&&isPoly(draft)){ e.preventDefault(); finishLine(false); } };
+    window.addEventListener('keydown',k); return()=>window.removeEventListener('keydown',k); });
+  useEffect(()=>{const ro=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height})); ro.observe(wrap.current); return()=>ro.disconnect()},[]);
+  const base=useMemo(()=>{const pad=34,padL=92,k=Math.max(0.01,Math.min((size.w-padL-pad)/settings.bedW,(size.h-pad*2)/settings.bedH));
+    return {k,ox:padL+(size.w-padL-pad-settings.bedW*k)/2,oy:(size.h-settings.bedH*k)/2}},[size,settings.bedW,settings.bedH]);
+  const [zv,setZv]=useState({z:1,px:0,py:0});
+  const view={k:base.k*zv.z,ox:base.ox+zv.px,oy:base.oy+zv.py};
+  const ZMIN=0.5,ZMAX=60;
+  const zoomAt=(f,sx,sy)=>setZv(v=>{const k=base.k*v.z,ox=base.ox+v.px,oy=base.oy+v.py,z=clamp(v.z*f,ZMIN,ZMAX),k2=base.k*z;
+    return {z,px:sx-(sx-ox)/k*k2-base.ox,py:sy-(sy-oy)/k*k2-base.oy}});
+  const zoomCenter=f=>zoomAt(f,(46+size.w)/2,size.h/2);
+  const fitBed=()=>setZv({z:1,px:0,py:0});
+  const zoomTo=([x0,y0,x1,y1])=>{ const pad=50,cx=(46+size.w)/2;
+    const z=clamp(Math.min((size.w-46-pad*2)/Math.max(x1-x0,1)/base.k,(size.h-pad*2)/Math.max(y1-y0,1)/base.k),ZMIN,ZMAX),k2=base.k*z;
+    setZv({z,px:cx-(x0+x1)/2*k2-base.ox,py:size.h/2-(y0+y1)/2*k2-base.oy}) };
+  const selObj=objects.find(o=>o.id===selId);
+  const pan=useRef(null),pointers=useRef(new Map()),pinch=useRef(null),space=useRef(false);
+  useEffect(()=>{const c=cv.current;
+    const h=e=>{e.preventDefault(); const r=c.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)),e.clientX-r.left,e.clientY-r.top)};
+    c.addEventListener('wheel',h,{passive:false}); return()=>c.removeEventListener('wheel',h)});
+  useEffect(()=>{ const typing=()=>isTyping();
+    const kd=e=>{ if(typing()||e.ctrlKey||e.metaKey||e.altKey) return;
+      if(e.key===' '){space.current=true; e.preventDefault()}
+      else if(e.key==='+'||e.key==='=') zoomCenter(1.25); else if(e.key==='-'||e.key==='_') zoomCenter(0.8); else if(e.key==='0') fitBed(); };
+    const ku=e=>{if(e.key===' ') space.current=false};
+    window.addEventListener('keydown',kd); window.addEventListener('keyup',ku);
+    return()=>{window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku)} });
+  const toMM=e=>{const r=cv.current.getBoundingClientRect();return [(e.clientX-r.left-view.ox)/view.k,(e.clientY-r.top-view.oy)/view.k]};
+
+  useEffect(()=>{
+    const c=cv.current,dpr=window.devicePixelRatio||1; c.width=size.w*dpr; c.height=size.h*dpr;
+    const ctx=c.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,size.w,size.h);
+    const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const {k,ox,oy}=view,W=settings.bedW,H=settings.bedH,X=v=>ox+v*k,Y=v=>oy+v*k;
+    ctx.fillStyle='#16191e'; ctx.fillRect(X(0),Y(0),W*k,H*k);
+    const vx0=clamp(-ox/k,0,W),vx1=clamp((size.w-ox)/k,0,W),vy0=clamp(-oy/k,0,H),vy1=clamp((size.h-oy)/k,0,H);
+    const [minor,major]=[[0.1,1],[0.5,5],[1,10],[5,50],[10,50],[25,100],[50,100]].find(([m])=>m*k>=7)||[50,100];
+    const isMajor=g=>Math.abs(g/major-Math.round(g/major))<1e-6;
+    ctx.lineWidth=1;
+    for(let i=Math.ceil(vx0/minor-1e-9);i*minor<=vx1+1e-9;i++){const g=i*minor; ctx.strokeStyle=isMajor(g)?css('--grid2'):css('--grid');
+      ctx.beginPath();ctx.moveTo(Math.round(X(g))+.5,Math.max(Y(0),0));ctx.lineTo(Math.round(X(g))+.5,Math.min(Y(H),size.h));ctx.stroke()}
+    for(let i=Math.ceil(vy0/minor-1e-9);i*minor<=vy1+1e-9;i++){const g=i*minor; ctx.strokeStyle=isMajor(g)?css('--grid2'):css('--grid');
+      ctx.beginPath();ctx.moveTo(Math.max(X(0),0),Math.round(Y(g))+.5);ctx.lineTo(Math.min(X(W),size.w),Math.round(Y(g))+.5);ctx.stroke()}
+    ctx.strokeStyle='#3a414c'; ctx.strokeRect(X(0)+.5,Y(0)+.5,W*k,H*k);
+    const oyMM=settings.origin==='bottom-left'?H:0; ctx.fillStyle=css('--accent'); ctx.beginPath(); ctx.arc(X(0),Y(oyMM),4,0,Math.PI*2); ctx.fill();
+    const shown=objects.filter(o=>!o.hidden), drawOrder=[...shown.filter(o=>o.reference),...shown.filter(o=>!o.reference)];
+    for(const o of drawOrder){
+      const T=layerXf(o),w=T.w,h=T.h;
+      if(o.type==='image'){
+        if(o.reference){ ctx.save(); ctx.globalAlpha=clamp((o.opacity??60)/100,0.05,1); ctx.translate(X(T.cx),Y(T.cy)); ctx.rotate(T.a);
+          ctx.drawImage(o.img,-w*k/2,-h*k/2,w*k,h*k); ctx.restore(); }
+        else try{const R=getRaster(o,o.clipId!=null?objects.find(x=>x.id===o.clipId):null),[rx,ry]=objectBounds(o); ctx.imageSmoothingEnabled=R.cols<w*k; ctx.drawImage(R.preview,X(rx),Y(ry),R.cols/o.lpmm*k,R.rows/o.lpmm*k)}
+        catch(e){ctx.save();ctx.globalAlpha=.5;ctx.translate(X(T.cx),Y(T.cy));ctx.rotate(T.a);ctx.drawImage(o.img,-w*k/2,-h*k/2,w*k,h*k);ctx.restore()}
+      } else {
+        const col=o.maskOnly?'#b48cff':o.mode==='fill'?css('--fill'):css('--cut');
+        ctx.beginPath();
+        for(const p of o.paths){p.pts.forEach(([px,py],i)=>{const [bx,by]=T.f(px,py),sx=X(bx),sy=Y(by); i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)})}
+        if(o.mode==='fill'&&!o.maskOnly){ctx.fillStyle=col+'55';ctx.fill('evenodd')}
+        if(o.maskOnly) ctx.setLineDash([6,4]); ctx.strokeStyle=col; ctx.lineWidth=o.maskOnly?1.6:1.2; ctx.stroke(); ctx.setLineDash([]);
+      }
+      if(hasTabs(o)){ const tm=layerTabs(o); ctx.save(); ctx.strokeStyle=css('--warn'); ctx.fillStyle=css('--warn'); ctx.lineCap='round';
+        for(const r of tm) for(const tp of r.tabs){ ctx.lineWidth=Math.max(3,(o.tabWidth??1)*0.25*k);
+          ctx.beginPath(); tp.forEach(([px,py],i)=>{const [bx,by]=T.f(px,py),sx=X(bx),sy=Y(by); i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)}); ctx.stroke();
+          const [bx,by]=T.f(...tp[Math.floor(tp.length/2)]); ctx.beginPath(); ctx.arc(X(bx),Y(by),3.5,0,Math.PI*2); ctx.fill(); }
+        ctx.restore(); }
+      if(o.id===selId){ctx.setLineDash([5,4]);ctx.strokeStyle=css('--accent');ctx.lineWidth=1;ctx.beginPath();
+        layerCorners(o).forEach(([bx,by],i)=>i?ctx.lineTo(X(bx),Y(by)):ctx.moveTo(X(bx),Y(by))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+        if(o.kind==='curve'&&!o.locked&&tool==='select'){ ctx.fillStyle=css('--accent'); ctx.strokeStyle='#fff'; ctx.lineWidth=1.2;
+          for(const [cx2,cy2] of o.ctrl){const [bx,by]=T.f(cx2,cy2); ctx.beginPath(); ctx.moveTo(X(bx),Y(by)-5.5); ctx.lineTo(X(bx)+5.5,Y(by)); ctx.lineTo(X(bx),Y(by)+5.5); ctx.lineTo(X(bx)-5.5,Y(by)); ctx.closePath(); ctx.fill(); ctx.stroke();} }
+        if(!o.locked&&tool==='select'){ const hd=layerHandles(o,k); ctx.fillStyle='#fff'; ctx.strokeStyle=css('--accent'); ctx.lineWidth=1.5;
+          ctx.beginPath(); ctx.moveTo(X(hd.top[0]),Y(hd.top[1])); ctx.lineTo(X(hd.knob[0]),Y(hd.knob[1])); ctx.stroke();
+          for(const [hx,hy] of hd.corners){ctx.fillRect(X(hx)-4.5,Y(hy)-4.5,9,9);ctx.strokeRect(X(hx)-4.5,Y(hy)-4.5,9,9)}
+          ctx.beginPath(); ctx.arc(X(hd.knob[0]),Y(hd.knob[1]),5.5,0,Math.PI*2); ctx.fill(); ctx.stroke(); } }
+    }
+    if(xf.current&&xfLabel){ ctx.save(); ctx.font='bold 12px system-ui'; const tw=ctx.measureText(xfLabel.text).width;
+      ctx.fillStyle='rgba(13,15,18,.85)'; ctx.fillRect(xfLabel.x+12,xfLabel.y+10,tw+12,20); ctx.fillStyle=css('--accent'); ctx.textAlign='left'; ctx.fillText(xfLabel.text,xfLabel.x+18,xfLabel.y+24); ctx.restore(); }
+    if(draft){ ctx.save(); ctx.strokeStyle=css('--accent'); ctx.fillStyle=css('--accent'); ctx.setLineDash([4,3]); ctx.lineWidth=1.3; ctx.beginPath();
+      let label=null,lx=0,ly=0;
+      if(draft.kind==='rect'||draft.kind==='ellipse'){ const [ax,ay]=draft.a,[bx,by]=draft.b,x0=Math.min(ax,bx),y0=Math.min(ay,by),w=Math.abs(bx-ax),h=Math.abs(by-ay);
+        if(draft.kind==='rect') ctx.rect(X(x0),Y(y0),w*k,h*k); else ctx.ellipse(X(x0+w/2),Y(y0+h/2),w*k/2,h*k/2,0,0,Math.PI*2);
+        label=`${f3(w)} × ${f3(h)} mm`; lx=X(bx)+8; ly=Y(by)+16; }
+      else { const raw=isPoly(draft)&&draft.hover?[...draft.pts,draft.hover]:draft.pts, pts=draft.kind==='curve'&&raw.length>1?splinePts(raw,false):raw;
+        pts.forEach(([x,y],i)=>i?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));
+        if(isPoly(draft)&&draft.hover&&draft.pts.length){const a=draft.pts[draft.pts.length-1],b=draft.hover; label=`${f3(Math.hypot(b[0]-a[0],b[1]-a[1]))} mm`; lx=X(b[0])+8; ly=Y(b[1])+16;} }
+      ctx.stroke(); ctx.setLineDash([]);
+      if(isPoly(draft)) for(const [x,y] of draft.pts){ctx.beginPath();ctx.arc(X(x),Y(y),2.5,0,Math.PI*2);ctx.fill()}
+      if(label){ctx.font='11px system-ui';ctx.textAlign='left';ctx.fillText(label,lx,ly)}
+      ctx.restore(); }
+    if(measure){ const [ax,ay]=measure.a,[bx,by]=measure.b,L=Math.hypot(bx-ax,by-ay);
+      if(L>0){ ctx.save(); const col='#7ee787',sx=X(ax),sy=Y(ay),ex=X(bx),ey=Y(by),ux=(ey-sy)/(L*k),uy=-(ex-sx)/(L*k);
+        ctx.strokeStyle=col; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey);
+        for(const [px,py] of [[sx,sy],[ex,ey]]){ctx.moveTo(px+ux*8,py+uy*8);ctx.lineTo(px-ux*8,py-uy*8)} ctx.stroke();
+        ctx.fillStyle=col; for(const [px,py] of [[sx,sy],[ex,ey]]){ctx.beginPath();ctx.arc(px,py,3,0,Math.PI*2);ctx.fill()}
+        const lab=`${L.toFixed(2)} mm · ${(L/25.4).toFixed(3)} in`; ctx.font='bold 12px system-ui'; const tw=ctx.measureText(lab).width,mxp=(sx+ex)/2,myp=(sy+ey)/2;
+        ctx.fillStyle='rgba(13,15,18,.85)'; ctx.fillRect(mxp-tw/2-6,myp-26,tw+12,19); ctx.fillStyle=col; ctx.textAlign='center'; ctx.fillText(lab,mxp,myp-12);
+        ctx.restore(); } }
+    if(alignMarks){ ctx.save(); ctx.font='bold 11px system-ui'; ctx.textAlign='left';
+      const mark=(p,col,lab,cross)=>{ if(!p) return; const sx=X(p[0]),sy=Y(p[1]); ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=1.6; ctx.beginPath();
+        if(cross){ctx.moveTo(sx-7,sy-7);ctx.lineTo(sx+7,sy+7);ctx.moveTo(sx+7,sy-7);ctx.lineTo(sx-7,sy+7)} else {ctx.arc(sx,sy,6,0,Math.PI*2);ctx.moveTo(sx-11,sy);ctx.lineTo(sx+11,sy);ctx.moveTo(sx,sy-11);ctx.lineTo(sx,sy+11)}
+        ctx.stroke(); ctx.fillText(lab,sx+9,sy-9); };
+      const line=(p,q,col)=>{ if(!p||!q) return; ctx.save(); ctx.setLineDash([5,4]); ctx.strokeStyle=col; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(X(p[0]),Y(p[1])); ctx.lineTo(X(q[0]),Y(q[1])); ctx.stroke(); ctx.restore(); };
+      const cA='#3fd0e0',cM='#e05fd0';
+      line(alignMarks.a,alignMarks.b,cA); line(alignMarks.ma,alignMarks.mb,cM);
+      mark(alignMarks.a,cA,'A'); mark(alignMarks.b,cA,'B'); mark(alignMarks.ma,cM,'A′',true); mark(alignMarks.mb,cM,'B′',true);
+      ctx.restore(); }
+    spots.forEach((p,i)=>{const sx=X(p.x),sy=Y(settings.origin==='bottom-left'?H-p.y:p.y);
+      ctx.strokeStyle=css('--warn');ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(sx,sy,6,0,Math.PI*2);ctx.moveTo(sx-10,sy);ctx.lineTo(sx+10,sy);ctx.moveTo(sx,sy-10);ctx.lineTo(sx,sy+10);ctx.stroke();
+      ctx.fillStyle=css('--warn');ctx.font='bold 11px system-ui';ctx.textAlign='left';ctx.fillText(i+1,sx+8,sy-8);});
+    if(head){const hx=X(head[0]),hy=Y(settings.origin==='bottom-left'?H-head[1]:head[1]);
+      ctx.save(); const col=laserOn?'#3d8bff':css('--ok');
+      if(laserOn){ const g=ctx.createRadialGradient(hx,hy,0,hx,hy,22); g.addColorStop(0,'rgba(61,139,255,.55)'); g.addColorStop(1,'rgba(61,139,255,0)');
+        ctx.fillStyle=g; ctx.beginPath(); ctx.arc(hx,hy,22,0,Math.PI*2); ctx.fill(); ctx.shadowColor='#3d8bff'; ctx.shadowBlur=10; }
+      ctx.strokeStyle=col;ctx.lineWidth=laserOn?2:1.5;ctx.beginPath();ctx.moveTo(hx-9,hy);ctx.lineTo(hx+9,hy);ctx.moveTo(hx,hy-9);ctx.lineTo(hx,hy+9);ctx.stroke();
+      ctx.beginPath();ctx.arc(hx,hy,4,0,Math.PI*2);ctx.stroke();
+      if(laserOn){ ctx.fillStyle='#cfe2ff'; ctx.beginPath(); ctx.arc(hx,hy,1.8,0,Math.PI*2); ctx.fill(); }
+      ctx.restore();}
+    // rulers: stick to the visible edge when the bed edge is off screen
+    const lab=[0.5,1,2,5,10,20,25,50,100,200].find(v=>v*k>=46)||200, fmt=v=>String(+v.toFixed(1));
+    const ly=Math.min(Y(H)+13,size.h-6), lx=Math.max(X(0)-5,88);
+    ctx.font='10px system-ui'; ctx.fillStyle='rgba(13,15,18,.75)';
+    if(Y(H)+13>size.h-6) ctx.fillRect(0,size.h-17,size.w,17);
+    if(X(0)-5<88) ctx.fillRect(54,0,38,size.h);
+    ctx.fillStyle=css('--muted'); ctx.textAlign='center';
+    for(let i=Math.ceil(vx0/lab-1e-9);i*lab<=vx1+1e-9;i++){const g=i*lab; if(X(g)>92) ctx.fillText(fmt(g),X(g),ly)}
+    ctx.textAlign='right';
+    const m0=settings.origin==='bottom-left'?H-vy1:vy0, m1=settings.origin==='bottom-left'?H-vy0:vy1;
+    for(let i=Math.ceil(m0/lab-1e-9);i*lab<=m1+1e-9;i++){const m=i*lab,yy=Y(settings.origin==='bottom-left'?H-m:m); if(yy<size.h-20) ctx.fillText(fmt(m),lx,yy+3)}
+  });
+
+  const rel=e=>{const r=cv.current.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
+  const startPinch=()=>{const [a,b]=[...pointers.current.values()];
+    pinch.current={d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),mx:(a.x+b.x)/2,my:(a.y+b.y)/2,z:zv.z,k:view.k,ox:view.ox,oy:view.oy};
+    drag.current=null; pan.current=null; setDraft(null)};
+  const down=e=>{
+    pointers.current.set(e.pointerId,rel(e)); try{cv.current.setPointerCapture(e.pointerId)}catch(_){}
+    if(pointers.current.size===2){startPinch();return}
+    if(pointers.current.size>2) return;
+    const [mx,my]=toMM(e);
+    if(e.button===1||space.current){ e.preventDefault(); pan.current={x:e.clientX,y:e.clientY,px:zv.px,py:zv.py,moved:true}; return; }
+    if(tool!=='select'&&e.button!==0) return;
+    if(tool==='rect'||tool==='ellipse'){ const p=[snap(mx),snap(my)]; setDraft({kind:tool,a:p,b:p}); cv.current.setPointerCapture(e.pointerId); return; }
+    if(tool==='pen'){ setDraft({kind:'pen',pts:[[mx,my]]}); cv.current.setPointerCapture(e.pointerId); return; }
+    if(tool==='text'){ onCreate('text',{x:snap(mx),y:snap(my)}); return; }
+    if(tool==='measure'){ const p=[+mx.toFixed(3),+my.toFixed(3)];
+      const near=q=>q&&Math.hypot(q[0]-mx,q[1]-my)*view.k<=9;
+      if(measure&&near(measure.b)) mdrag.current='b'; else if(measure&&near(measure.a)) mdrag.current='a';
+      else { setMeasure({a:p,b:p}); mdrag.current='b'; }
+      return; }
+    if(tool==='pickA'||tool==='pickB'){ onPick(tool==='pickA'?'a':'b',[+mx.toFixed(2),+my.toFixed(2)]); return; }
+    if(tool==='tab'){ let best=null;
+      for(const o of objects){ if(o.type!=='vector'||o.mode!=='line'||o.hidden) continue;
+        const lp=layerXf(o).inv(mx,my);
+        o.paths.forEach((p,idx)=>{const r=nearestOnPath(p.pts,lp),d=r.d*o.scale; if(r.L>0&&(!best||d<best.d)) best={o,idx,d,f:r.s/r.L,s:r.s,L:r.L}}); }
+      if(best&&best.d*view.k<=10) onTab(best);
+      else if(objects.some(o=>o.type==='vector'&&o.mode!=='line')&&!objects.some(o=>o.type==='vector'&&o.mode==='line')) onTab(null);
+      return; }
+    if(tool==='line'||tool==='curve'){ const last=draft?.kind===tool?draft.pts[draft.pts.length-1]:null, p=constrain(last,[snap(mx),snap(my)],e.shiftKey);
+      if(!last){ setDraft({kind:tool,pts:[p],hover:p}); return; }
+      const f=draft.pts[0]; if(draft.pts.length>=3&&Math.hypot(f[0]-p[0],f[1]-p[1])*view.k<9){ finishLine(true); return; }
+      setDraft({...draft,pts:[...draft.pts,p],hover:p}); return; }
+    const ci=ctrlAt(rel(e).x,rel(e).y);
+    if(ci>=0){ cdrag.current={o:selCurve(),i:ci,t:Date.now()}; return; }
+    const hh=handleAt(rel(e).x,rel(e).y);
+    if(hh){ const T=layerXf(hh.o); xf.current={...hh,o0:hh.o,t:Date.now(),anchor:hh.kind==='resize'?hh.hd.corners[(hh.i+2)%4]:null,
+        a0:Math.atan2(my-T.cy,mx-T.cx)}; return; }
+    if(e.shiftKey){ if(mx>=0&&mx<=settings.bedW&&my>=0&&my<=settings.bedH) onAddSpot(Math.round(mx*10)/10,Math.round((settings.origin==='bottom-left'?settings.bedH-my:my)*10)/10); return; }
+    for(let i=objects.length-1;i>=0;i--){const o=objects[i]; if(o.locked||o.hidden) continue; const [lx,ly]=layerXf(o).inv(mx,my);
+      if(lx>=0&&lx<=o.w0&&ly>=0&&ly<=o.h0){onSelect(o.id);drag.current={id:o.id,mx,my,x:o.x,y:o.y,t:Date.now()};cv.current.setPointerCapture(e.pointerId);return}}
+    pan.current={x:e.clientX,y:e.clientY,px:zv.px,py:zv.py,moved:false}; };
+  const move=e=>{
+    if(pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId,rel(e));
+    if(mdrag.current&&measure){ const [mx,my]=toMM(e),k2=mdrag.current,other=measure[k2==='a'?'b':'a'];
+      let p=[mx,my]; if(e.shiftKey){ const dx=p[0]-other[0],dy=p[1]-other[1],L=Math.hypot(dx,dy),t=Math.round(Math.atan2(dy,dx)/(Math.PI/12))*(Math.PI/12); p=[other[0]+L*Math.cos(t),other[1]+L*Math.sin(t)]; }
+      setMeasure({...measure,[k2]:[+p[0].toFixed(3),+p[1].toFixed(3)]}); return; }
+    if(pinch.current&&pointers.current.size===2){ const [a,b]=[...pointers.current.values()],p=pinch.current;
+      const z=clamp(p.z*Math.hypot(a.x-b.x,a.y-b.y)/p.d,ZMIN,ZMAX),k2=base.k*z,mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+      setZv({z,px:mx-(p.mx-p.ox)/p.k*k2-base.ox,py:my-(p.my-p.oy)/p.k*k2-base.oy}); return; }
+    if(pan.current){ const p=pan.current,dx=e.clientX-p.x,dy=e.clientY-p.y;
+      if(Math.abs(dx)+Math.abs(dy)>3) p.moved=true;
+      if(p.moved) setZv(v=>({...v,px:p.px+dx,py:p.py+dy})); return; }
+    if(draft){ const [mx,my]=toMM(e);
+      if(draft.kind==='rect'||draft.kind==='ellipse'){ let b=[snap(mx),snap(my)];
+        if(e.shiftKey){const dx=b[0]-draft.a[0],dy=b[1]-draft.a[1],m=Math.max(Math.abs(dx),Math.abs(dy)); b=[draft.a[0]+Math.sign(dx||1)*m,draft.a[1]+Math.sign(dy||1)*m]}
+        setDraft({...draft,b}); }
+      else if(draft.kind==='pen'){ const l=draft.pts[draft.pts.length-1]; if(Math.hypot(mx-l[0],my-l[1])>0.3) setDraft({...draft,pts:[...draft.pts,[mx,my]]}); }
+      else if(isPoly(draft)) setDraft({...draft,hover:constrain(draft.pts[draft.pts.length-1],[snap(mx),snap(my)],e.shiftKey)});
+      return; }
+    if(cdrag.current){ const [mx,my]=toMM(e),g=cdrag.current; onCurve(g.o,{move:g.i,to:[mx,my]},`curve:${g.o.id}:${g.t}`); return; }
+    if(xf.current){ const [mx,my]=toMM(e),g=xf.current,o=g.o0,T=layerXf(o),r=rel(e);
+      if(g.kind==='rotate'){ let deg=(o.rot||0)+(Math.atan2(my-T.cy,mx-T.cx)-g.a0)*180/Math.PI; if(e.shiftKey) deg=Math.round(deg/15)*15;
+        deg=normDeg(+deg.toFixed(2)); onTransform(o,{rot:deg},`rot:${o.id}:${g.t}`); setXfLabel({x:r.x,y:r.y,text:`${deg.toFixed(1)}°`}); return; }
+      // resize: work in the layer's own (unrotated) frame, anchored at the opposite corner
+      const c=Math.cos(T.a),sn=Math.sin(T.a),A=g.anchor,vx=mx-A[0],vy=my-A[1],lx=vx*c+vy*sn,ly=-vx*sn+vy*c;
+      const sx=(g.i===1||g.i===2)?1:-1, sy=(g.i===2||g.i===3)?1:-1, free=(o.kind==='rect'||o.kind==='ellipse')&&!e.shiftKey;
+      let nw,nh;
+      if(free){ nw=Math.max(0.5,lx*sx); nh=Math.max(0.5,ly*sy); }
+      else { const f=Math.max(0.5/Math.min(T.w,T.h),(lx*sx*T.w+ly*sy*T.h)/(T.w*T.w+T.h*T.h)); nw=T.w*f; nh=T.h*f; }
+      nw=+nw.toFixed(2); nh=+nh.toFixed(2);
+      const ccx=A[0]+(sx*nw/2)*c-(sy*nh/2)*sn, ccy=A[1]+(sx*nw/2)*sn+(sy*nh/2)*c;   // new centre
+      onTransform(o,{w:nw,h:nh,cx:ccx,cy:ccy},`size:${o.id}:${g.t}`);
+      setXfLabel({x:r.x,y:r.y,text:`${f3(nw)} × ${f3(nh)} mm`}); return; }
+    if(!drag.current&&!pan.current&&!pinch.current&&tool==='select'){ const r=rel(e),hh=handleAt(r.x,r.y);
+      const cur=ctrlAt(r.x,r.y)>=0?'move':!hh?null:hh.kind==='rotate'?'grab':(hh.i%2===0?'nwse-resize':'nesw-resize'); if(cur!==hoverCur) setHoverCur(cur); }
+    const d=drag.current; if(!d) return; const [mx,my]=toMM(e);
+    onMove(d.id,Math.round((d.x+mx-d.mx)*10)/10,Math.round((d.y+my-d.my)*10)/10,d.t)};
+  const up=e=>{
+    pointers.current.delete(e.pointerId);
+    if(cdrag.current){ cdrag.current=null; return; }
+    if(xf.current){ xf.current=null; setXfLabel(null); return; }
+    if(mdrag.current){ mdrag.current=null; if(measure&&Math.hypot(measure.b[0]-measure.a[0],measure.b[1]-measure.a[1])<0.01) setMeasure(null); return; }
+    if(pinch.current){ if(pointers.current.size<2) pinch.current=null; return; }
+    if(pan.current){ if(!pan.current.moved) onSelect(null); pan.current=null; return; }
+    drag.current=null;
+    if(!draft) return;
+    if(draft.kind==='rect'||draft.kind==='ellipse'){ const [ax,ay]=draft.a,[bx,by]=draft.b,w=Math.abs(bx-ax),h=Math.abs(by-ay);
+      if(w>=0.5&&h>=0.5) onCreate(draft.kind,{x:Math.min(ax,bx),y:Math.min(ay,by),w:snap(w),h:snap(h)}); setDraft(null); }
+    else if(draft.kind==='pen'){ if(draft.pts.length>=2) onCreate('poly',{pts:rdp(draft.pts,0.05),closed:false,sketch:true}); setDraft(null); } };
+  return html`<div className="main" ref=${wrap}>
+    <canvas ref=${cv} style=${{cursor:xf.current?.kind==='rotate'?'grabbing':xf.current?(xf.current.i%2===0?'nwse-resize':'nesw-resize'):pan.current?.moved?'grabbing':tool==='select'?(hoverCur||'default'):tool==='text'?'text':'crosshair'}}
+      onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onAuxClick=${e=>e.preventDefault()} onContextMenu=${e=>e.preventDefault()} onDoubleClick=${dbl}></canvas>
+    <div className="tools">${TOOLS.map(t=>html`<button key=${t.id} className=${tool===t.id?'on':''} title=${t.tip} onClick=${()=>setTool(t.id)}>
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML=${{__html:t.svg}}></svg></button>`)}</div>
+    ${measureCard}
+    <div className="zoombar">
+      <button title="Zoom out (−)" onClick=${()=>zoomCenter(0.8)}>−</button>
+      <span className="zl" title="Scroll to zoom, drag empty space to pan">${Math.round(zv.z*100)}%</span>
+      <button title="Zoom in (+)" onClick=${()=>zoomCenter(1.25)}>+</button>
+      <button title="Fit the whole bed (0)" onClick=${fitBed}>Fit</button>
+      <button title="Zoom to the selected layer" disabled=${!selObj} onClick=${()=>selObj&&zoomTo(objectBounds(selObj))}>Selection</button>
+    </div>
+    <div className="hint">${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
+}
+
+/* ---------------- App ---------------- */
+function App(){
+  const [settings,setSettingsRaw]=useState(loadSettings);
+  const setSettings=p=>setSettingsRaw(s=>{const n={...s,...p};saveSettings(n);return n});
+  const [objects,setObjectsRaw]=useState([]); const [selId,setSelId]=useState(null);
+  // Undo history: every change to the layers goes through setObjects(fn,key). Changes with the same key
+  // within a moment (dragging, typing in a field) merge into one step; key 'nohist' changes skip history.
+  const hist=useRef({past:[],future:[],lastKey:null,lastAt:0});
+  const setObjects=(fn,key=null)=>setObjectsRaw(prev=>{
+    const next=typeof fn==='function'?fn(prev):fn; if(next===prev) return prev;
+    if(key!=='nohist'){ const h=hist.current,now=Date.now();
+      if(!(key&&key===h.lastKey&&now-h.lastAt<1500)){ h.past.push(prev); if(h.past.length>200) h.past.shift(); }
+      h.future=[]; h.lastKey=key; h.lastAt=now; }
+    return next; });
+  const undo=()=>setObjectsRaw(prev=>{const h=hist.current; if(!h.past.length) return prev; h.future.push(prev); h.lastKey=null; return h.past.pop()});
+  const redo=()=>setObjectsRaw(prev=>{const h=hist.current; if(!h.future.length) return prev; h.past.push(prev); h.lastKey=null; return h.future.pop()});
+  useEffect(()=>{ if(selId&&!objects.some(o=>o.id===selId)) setSelId(null) },[objects]);
+  const [connected,setConnected]=useState(false); const [status,setStatus]=useState(null);
+  const [log,setLog]=useState([]); const [job,setJob]=useState(null); const [cmd,setCmd]=useState('');
+  const [estimate,setEstimate]=useState(null);
+  const [presets,setPresets]=useState([]); const [storeMode,setStoreMode]=useState('browser');
+  const logRef=useRef(); const fileRef=useRef();
+  useEffect(()=>{store.init().then(l=>{setPresets(l);setStoreMode(store.mode)})},[]);
+  const links=useMemo(()=>{ const h={
+      log:(text,cls='')=>setLog(l=>[...l.slice(-300),{text,cls,id:Math.random()}]),
+      status:st=>setStatus(st),
+      closed:()=>{setConnected(false);setStatus(null)},
+      machine:m=>setMachineInfo(o=>o&&o.parking===m.parking&&o.homed===m.homed&&JSON.stringify(o.saved)===JSON.stringify(m.saved)?o:m),
+      opened:m=>{ setConnected(true); if(m?.job&&!m.job.done&&!m.job.aborted) h.log('A job is running on the server. Reattached to it.','sy'); } };
+    return {direct:new Grbl(h),server:new ServerGrbl(h)}; },[]);
+  // The LaserForge server can drive the laser itself when it has pyserial: then jobs survive browser crashes.
+  const [srv,setSrv]=useState(null); const [ports,setPorts]=useState([]); const [machineInfo,setMachineInfo]=useState({saved:null,homed:false,parking:false});
+  useEffect(()=>{ if(!/^https?:$/.test(location.protocol)) return;
+    fetch('/api/machine',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(m=>{ if(m) setSrv({available:!!m.available,version:m.version||'0.17 or older'}) }).catch(()=>{}); },[]);
+  const connMode=srv?.available?(settings.connMode||'server'):'direct';
+  const grbl=connMode==='server'?links.server:links.direct;
+  useEffect(()=>{ if(connMode==='server') links.server.startPolling(); else links.server.stopPolling(); return()=>links.server.stopPolling(); },[connMode]);
+  const refreshPorts=()=>fetch('/api/machine/ports',{cache:'no-store'}).then(r=>r.json()).then(d=>{ setPorts(d.ports||[]);
+      if(!settings.serverPort){ const p=(d.ports||[]).find(x=>x.likely)||(d.ports||[])[0]; if(p) setSettings({serverPort:p.device}); } }).catch(()=>{});
+  useEffect(()=>{ if(connMode==='server') refreshPorts(); },[connMode]);
+  useEffect(()=>{if(logRef.current) logRef.current.scrollTop=1e9},[log]);
+  useEffect(()=>{const t=setInterval(()=>{if(grbl.job) setJob({...grbl.job,paused:grbl.paused})},250);return()=>clearInterval(t)},[grbl]);
+  useEffect(()=>{setEstimate(null)},[objects,settings]);
+  const addLog=(t,c)=>setLog(l=>[...l.slice(-300),{text:t,cls:c,id:Math.random()}]);
+
+  const sel=objects.find(o=>o.id===selId);
+  const burnable=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden);
+  const [tool,setTool]=useState('select');
+  const [fonts,setFonts]=useState(FONTS.map(f=>({key:f.key,name:f.name})));
+  const lastFont=useRef('roboto'); const textJobs=useRef({}); const [focusText,setFocusText]=useState(null);
+  const fontFileRef=useRef(); const textRef=useRef();
+  useEffect(()=>{ if(!focusText) return; const t=setTimeout(()=>{ if(textRef.current){textRef.current.focus();textRef.current.select()} setFocusText(null) },0); return()=>clearTimeout(t) },[focusText]);
+  const update=(id,p,key=`upd:${id}:${Object.keys(p).sort().join()}`)=>setObjects(os=>os.map(o=>o.id===id?{...o,...p}:o),key);
+  const resize=(o,scale)=>update(o.id,{scale,...(settings.origin==='bottom-left'?{y:o.y+o.h0*o.scale-o.h0*scale}:{})});
+  const remove=id=>{setObjects(os=>os.filter(o=>o.id!==id)); setSelId(null)};
+  useEffect(()=>{const k=e=>{ if(isTyping()) return;
+      if((e.key==='Delete'||e.key==='Backspace')&&selId){e.preventDefault();remove(selId);return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault(); e.shiftKey?redo():undo(); return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault(); redo(); return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selId){e.preventDefault();duplicate(selId);return}
+      if(e.ctrlKey||e.metaKey||e.altKey) return;
+      const t=TOOLS.find(t=>t.key===e.key.toLowerCase()); if(t) setTool(t.id); };
+    window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)});
+
+  // ---- drawing & text ----
+  const VEC={mode:'line',speed:300,power:100,passes:1,interval:0.1};
+  const nameFor=base=>`${base} ${objects.filter(o=>o.name.startsWith(base+' ')).length+1}`;
+  const addObject=o=>{setObjects(os=>[...os,o]); setSelId(o.id)};
+  const regenText=next=>{
+    const tok=(textJobs.current[next.id]||0)+1; textJobs.current[next.id]=tok;
+    loadFont(next.font).then(font=>{ if(textJobs.current[next.id]!==tok) return;
+        const g=textGeom(font,next), same=x=>x.text===next.text&&x.font===next.font&&x.fontSize===next.fontSize&&x.align===next.align&&x.lineHeight===next.lineHeight;
+        setObjects(os=>os.map(x=>x.id===next.id&&same(x)?{...x,...g,name:textName(next.text)}:x),'nohist'); })
+      .catch(e=>{ if(textJobs.current[next.id]===tok) addLog(e.message,'er') }); };
+  // Curve control points (edits arrive in bed mm): move one, insert one, or remove one.
+  const editCurve=(o0,op,key=null)=>{ const o=objects.find(x=>x.id===o0.id)||o0, T=layerXf(o); let c=o.ctrl.map(([x,y])=>T.f(x,y));
+    if(op.move!=null) c[op.move]=op.to; else if(op.insert!=null) c.splice(op.insert,0,op.at);
+    else if(op.remove!=null){ if(c.length<=(o.closed?3:2)){ addLog('A curve needs at least '+(o.closed?3:2)+' points.','er'); return; } c.splice(op.remove,1); }
+    const n=curveLayer(o,c,o.closed); if(o.tabs?.length) n.tabs=[];
+    setObjects(os=>os.map(x=>x.id===o.id?n:x),key); };
+  const setClip=(img,clipId)=>{ const id=clipId===''?null:+clipId;
+    setObjects(os=>{ const old=img.clipId; let next=os.map(x=>x.id===img.id?{...x,clipId:id}:x);
+      if(id!=null) next=next.map(x=>x.id===id&&x.maskOnly==null?{...x,maskOnly:true}:x);
+      if(old!=null&&old!==id&&!next.some(x=>x.clipId===old)) next=next.map(x=>x.id===old?{...x,maskOnly:undefined}:x);
+      return next; });
+    if(id!=null) addLog(`${img.name} is now clipped to ${objects.find(x=>x.id===id)?.name}`,'sy'); };
+
+  // Grab handles: {rot} or {w,h,cx,cy} computed from the layer as it was when the drag started (o0).
+  const transformLayer=(o0,t,key)=>{
+    if(t.rot!=null){ update(o0.id,{rot:t.rot},key); return; }
+    const cx=t.cx,cy=t.cy;
+    if(o0.kind==='rect'||o0.kind==='ellipse'){ const g=shapeGeom(o0.kind,t.w,t.h,o0.radius); update(o0.id,{shapeW:t.w,shapeH:t.h,...g,x:cx-t.w/2,y:cy-t.h/2},key); return; }
+    if(o0.kind==='text'){ const f=t.w/(o0.w0*o0.scale), fs=+(o0.fontSize*f).toFixed(2);
+      editText(o0,{fontSize:fs,x:cx-o0.w0*f/2,y:cy-o0.h0*f/2},key); return; }
+    const sc=t.w/o0.w0; update(o0.id,{scale:sc,x:cx-t.w/2,y:cy-o0.h0*sc/2},key); };
+  const editText=(o,patch,key)=>{ if(o.tabs?.length){ patch={...patch,tabs:[]}; addLog(`Tabs on ${o.name} were cleared because the text changed.`,'sy'); }
+    const next={...o,...patch}; update(o.id,patch,key); if(patch.font) lastFont.current=patch.font; regenText(next); };
+  const editShape=(o,patch)=>{ const next={...o,...patch}, g=shapeGeom(next.kind,next.shapeW,next.shapeH,next.radius);
+    update(o.id,{...patch,...g,...(settings.origin==='bottom-left'?{y:o.y+o.h0-g.h0}:{})}); };
+  const createShape=(kind,d)=>{ const id=nextId++;
+    if(kind==='rect'||kind==='ellipse'){
+      addObject({id,type:'vector',kind,name:nameFor(kind==='rect'?'Rectangle':'Ellipse'),x:d.x,y:d.y,shapeW:d.w,shapeH:d.h,radius:0,...VEC,...shapeGeom(kind,d.w,d.h,0)});
+    } else if(kind==='curve'){
+      addObject(curveLayer({id,name:nameFor(d.closed?'Outline':'Curve'),...VEC},d.pts,d.closed));
+    } else if(kind==='poly'){
+      const n=normalizePaths([{pts:d.pts,closed:d.closed}]);
+      addObject({id,type:'vector',kind:'path',name:nameFor(d.sketch?'Sketch':d.closed?'Shape':'Line'),x:n.minX,y:n.minY,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC});
+    } else if(kind==='text'){
+      const o={id,type:'vector',kind:'text',name:'Text',text:'Text',font:lastFont.current,fontSize:10,lineHeight:1.2,align:'left',
+        x:d.x,y:d.y,paths:[],w0:6,h0:10,scale:1,...VEC,mode:'fill',speed:3000,power:40};
+      addObject(o); regenText(o); setTool('select'); setFocusText(id);
+    } };
+  const toggleTab=hit=>{
+    if(!hit){ addLog('Tabs go on cut lines. Switch the layer to Line (cut / score) first.','er'); return; }
+    const o=objects.find(x=>x.id===hit.o.id); if(!o) return;
+    const w=(o.tabWidth??1)/o.scale, tabs=o.tabs||[], p=o.paths[hit.idx];
+    const near=tabs.findIndex(t=>{ if(t.p!==hit.idx) return false; let d=Math.abs(t.f-hit.f)*hit.L; if(p.closed) d=Math.min(d,hit.L-d); return d<=Math.max(w,3/o.scale); });
+    const next=near>=0?tabs.filter((_,i)=>i!==near):[...tabs,{p:hit.idx,f:+hit.f.toFixed(5)}];
+    update(o.id,{tabs:next,tabWidth:o.tabWidth??1,cutTabsAtEnd:o.cutTabsAtEnd??true}); setSelId(o.id);
+    addLog(near>=0?`Removed a tab from ${o.name}`:`Added a tab to ${o.name} (${next.length} total)`,'sy'); };
+  const duplicate=id=>{ const o=objects.find(x=>x.id===id); if(!o) return;
+    const c={...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}; addObject(c); addLog(`Duplicated ${o.name}`,'sy'); };
+  const loadFontFile=async file=>{ try{ const f=await addFontFile(file);
+      setFonts(fs=>fs.some(x=>x.key===f.key)?fs:[...fs,f]); if(sel?.kind==='text') editText(sel,{font:f.key}); addLog(`Loaded font ${f.name}`,'sy'); }
+    catch(e){ fail(e) } };
+
+  // ---- material library ----
+  const [libOpen,setLibOpenRaw]=useState(()=>loadJSON('laserforge.libOpen',true));
+  const setLibOpen=v=>{setLibOpenRaw(v);saveJSON('laserforge.libOpen',v)};
+  const [expanded,setExpanded]=useState(()=>new Set(loadJSON('laserforge.libExpanded',[])));
+  const toggleExpanded=k=>setExpanded(s=>{const n=new Set(s); n.has(k)?n.delete(k):n.add(k); saveJSON('laserforge.libExpanded',[...n]); return n});
+  const [picked,setPicked]=useState(null); const [form,setForm]=useState(null);
+  const replaceIn=(list,saved)=>list.filter(x=>x.id!==saved.id&&keyOf(x)!==keyOf(saved)).concat(saved);
+  const reveal=p=>{setPicked(p.id); setExpanded(s=>s.has(p.material.toLowerCase())?s:new Set(s).add(p.material.toLowerCase()))};
+  useEffect(()=>{const p=sel&&presets.find(x=>x.id===sel.presetId); if(p) reveal(p)},[selId]);
+  const fail=e=>{addLog(e.message,'er');alert(e.message)};
+
+  const assignPreset=p=>{ if(!fitsLayer(p,sel)) return;
+    update(sel.id,{...(p.op!=='image'?{mode:p.op}:{}),...pick(p,PRESET_FIELDS[p.op]),presetId:p.id,presetLabel:presetLabel(p)});
+    reveal(p); addLog(`Assigned ${presetLabel(p)} to ${sel.name}`,'sy'); };
+  const saveForm=async()=>{
+    const f=form; if(!f||!f.material.trim()) return;
+    const meta={material:f.material.trim(),thickness:Math.max(0,Number(f.thickness)||0),title:f.title.trim()||OP_LABEL[f.op],notes:f.notes.trim()};
+    try{
+      if(f.mode==='new'){
+        if(!sel) return;
+        const p={...meta,op:opOf(sel),...pick(sel,PRESET_FIELDS[opOf(sel)])};
+        const existing=presets.find(x=>keyOf(x)===keyOf(p));
+        if(existing&&!confirm(`"${presetLabel(existing)}" already exists. Replace it with this layer's settings?\n\nOld: ${describePreset(existing)}\nNew: ${describePreset(p)}`)) return;
+        const saved=await store.upsert(p,presets);
+        setPresets(ps=>replaceIn(ps,saved)); update(sel.id,{presetId:saved.id,presetLabel:presetLabel(saved)});
+        addLog(`Saved preset ${presetLabel(saved)}`,'sy'); reveal(saved);
+      } else {
+        const old=presets.find(x=>x.id===f.id); if(!old) return setForm(null);
+        const saved=await store.update(old.id,{...old,...meta},presets);
+        setPresets(ps=>ps.map(x=>x.id===saved.id?saved:x));
+        setObjects(os=>os.map(o=>o.presetId===saved.id?{...o,presetLabel:presetLabel(saved)}:o),'nohist');
+        addLog(`Renamed to ${presetLabel(saved)}`,'sy'); reveal(saved);
+      }
+      setForm(null);
+    }catch(e){fail(e)} };
+  const updateFromLayer=async p=>{ if(!fitsLayer(p,sel)) return;
+    const op=opOf(sel), next={...p,op,...pick(sel,PRESET_FIELDS[op])};
+    if(!confirm(`Replace the settings in "${presetLabel(p)}" with ${sel.name}'s?\n\nOld: ${OP_LABEL[p.op]} · ${describePreset(p)}\nNew: ${OP_LABEL[op]} · ${describePreset(next)}`)) return;
+    try{ const saved=await store.update(p.id,next,presets);
+      setPresets(ps=>ps.map(x=>x.id===saved.id?saved:x)); update(sel.id,{presetId:saved.id,presetLabel:presetLabel(saved)});
+      addLog(`Updated ${presetLabel(saved)} from ${sel.name}`,'sy'); }catch(e){fail(e)} };
+  const deletePreset=async p=>{
+    if(!confirm(`Delete "${presetLabel(p)}"?`)) return;
+    try{ await store.remove(p.id,presets); setPresets(ps=>ps.filter(x=>x.id!==p.id)); if(picked===p.id) setPicked(null); }catch(e){fail(e)} };
+  const exportPresets=()=>{
+    const data={app:'LaserForge',version:2,exported:new Date().toISOString(),presets:presets.map(({id,...rest})=>rest)};
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    a.download='laserforge-materials.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); };
+  const importPresets=async file=>{
+    try{ const data=JSON.parse(await file.text()); const arr=Array.isArray(data)?data:data?.presets;
+      if(!Array.isArray(arr)) throw new Error('That file has no presets in it.');
+      let list=presets,n=0,skipped=0;
+      for(const raw of arr){ const p=cleanPreset(raw); if(!p){skipped++;continue}
+        const saved=await store.upsert(p,list); list=replaceIn(list,saved); n++; }
+      setPresets(list); addLog(`Imported ${n} preset${n===1?'':'s'}${skipped?` (${skipped} skipped as invalid)`:''}`,'sy'); }
+    catch(e){ addLog('Import failed: '+e.message,'er'); alert('Import failed: '+e.message); } };
+
+  const importFile=async file=>{
+    try{
+      const id=nextId++, name=file.name.replace(/\.[^.]+$/,'');
+      let o;
+      if(/svg/i.test(file.type)||/\.svg$/i.test(file.name)){
+        const r=parseSVG(await file.text());
+        o={id,type:'vector',name,...r,scale:1,x:10,y:10,mode:'line',speed:300,power:100,passes:1,interval:0.1};
+      } else if(file.type.startsWith('image/')){
+        const src=await new Promise((res,rej)=>{const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>rej(new Error('Could not read that image')); fr.readAsDataURL(file)});
+        const img=new Image();
+        await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej(new Error('Could not read that image'));img.src=src});
+        o={id,type:'image',name,img,src,w0:100,h0:100*img.naturalHeight/img.naturalWidth,scale:1,x:10,y:10,
+           speed:3000,power:40,minPower:0,passes:1,lpmm:10,dither:'floyd',invert:false,brightness:0,contrast:0};
+      } else throw new Error('Unsupported file type: '+file.name);
+      const fit=Math.min(1,(settings.bedW*0.9)/o.w0,(settings.bedH*0.9)/o.h0); o.scale=fit;
+      if(settings.origin==='bottom-left') o.y=settings.bedH-10-o.h0*fit;
+      setObjects(os=>[...os,o]); setSelId(id); addLog(`Imported ${file.name} (${f3(o.w0*fit)} × ${f3(o.h0*fit)} mm)`,'sy');
+    }catch(e){addLog(e.message,'er');alert(e.message)}
+  };
+  const onDrop=e=>{e.preventDefault();for(const f of e.dataTransfer.files) importFile(f)};
+
+  const connect=async()=>{
+    if(connMode==='server'){
+      const port=(settings.serverPort||'').trim(); if(!port){ addLog('Choose the laser’s port first (the one that says USB-SERIAL or CH340).','er'); return; }
+      try{ await links.server.connect(port,settings.baud); setConnected(true); } catch(e){ addLog(e.message,'er'); }
+      return; }
+    addLog('Opening the port picker…','sy');
+    try{await grbl.connect(settings.baud);setConnected(true)}
+    catch(e){
+      grbl.port&&grbl.port.close().catch(()=>{}); grbl.port=null;
+      let why=`${e.name}: ${e.message}`;
+      if(e.name==='NotFoundError') why='No port was chosen. If the picker list was empty, Windows can\'t see the laser: power the laser on, try another USB cable or port, and install the CH340 USB driver (most Falcon boards use this chip). If the picker never appeared at all, your browser may block USB devices (common on work-managed computers).';
+      else if(e.name==='SecurityError') why='The browser blocked USB access. Work-managed Chrome often disables this by policy. Try a personal computer, or check chrome://policy for "DefaultSerialGuardSetting".';
+      else if(e.name==='InvalidStateError'||/open/i.test(e.message)) why=`Couldn't open the port (${e.message}). Another program is probably holding it: close LightBurn, Creality Print, or any other laser/serial app and try again.`;
+      addLog(why,'er');
+    }};
+  const send=t=>{if(!t.trim())return;addLog('> '+t,'tx');grbl.send(t.trim())};
+  const jog=(dx,dy)=>{const up=settings.origin==='bottom-left'?1:-1; send(`$J=G91 G21 X${f3(dx*settings.jogStep)} Y${f3(dy*settings.jogStep*up)} F${settings.jogSpeed}`)};
+
+  const build=()=>{try{const r=generateGcode(objects,settings);setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
+  const saveGcode=()=>{const r=build(); if(!r) return;
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.gcode],{type:'text/plain'}));
+    a.download=(objects[0]?.name||'job')+'.gcode'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+  // ---- measure tool ----
+  const [measure,setMeasure]=useState(null);
+  const [realLen,setRealLen]=useState(''); const [realUnit,setRealUnit]=useState('in');
+  const mLen=measure?Math.hypot(measure.b[0]-measure.a[0],measure.b[1]-measure.a[1]):0;
+  const mAng=measure?Math.atan2(measure.b[1]-measure.a[1],measure.b[0]-measure.a[0]):0;
+  const mTarget=sel||[...objects].reverse().find(o=>o.reference)||null;
+  const scalable=o=>o&&!['text','rect','ellipse'].includes(o.kind);
+  const realMM=(parseFloat(realLen)||0)*(realUnit==='in'?25.4:1);
+  const aboutPoint=(o,P,f,delta)=>{ const T=layerXf(o),c=Math.cos(delta),sn=Math.sin(delta),dx=T.cx-P[0],dy=T.cy-P[1];
+    const ncx=P[0]+f*(dx*c-dy*sn),ncy=P[1]+f*(dx*sn+dy*c),sc=o.scale*f;
+    return {scale:sc,rot:normDeg((o.rot||0)+delta*180/Math.PI),x:ncx-o.w0*sc/2,y:ncy-o.h0*sc/2}; };
+  const scaleToMeasure=()=>{ const o=mTarget; if(!o||!scalable(o)||!(realMM>0)||!(mLen>0)) return; const f=realMM/mLen;
+    update(o.id,aboutPoint(o,measure.a,f,0),null);
+    setMeasure({a:measure.a,b:[measure.a[0]+(measure.b[0]-measure.a[0])*f,measure.a[1]+(measure.b[1]-measure.a[1])*f]});
+    addLog(`Scaled ${o.name} ×${f.toFixed(4)} so the measured line is ${realLen} ${realUnit}`,'sy'); };
+  const levelToMeasure=()=>{ const o=mTarget; if(!o||!(mLen>0)) return;
+    const target=Math.round(mAng/(Math.PI/2))*(Math.PI/2), d=target-mAng, c=Math.cos(d), sn=Math.sin(d), v=[measure.b[0]-measure.a[0],measure.b[1]-measure.a[1]];
+    update(o.id,aboutPoint(o,measure.a,1,d),null);
+    setMeasure({a:measure.a,b:[measure.a[0]+v[0]*c-v[1]*sn,measure.a[1]+v[0]*sn+v[1]*c]});
+    addLog(`Rotated ${o.name} ${Math.abs(d*180/Math.PI).toFixed(2)}° so the measured line is ${Math.abs(target)%Math.PI<1e-9?'level':'vertical'}`,'sy'); };
+  const visAng=-mAng*180/Math.PI; // shown counter-clockwise positive, like a protractor on the bed
+  const measureCard=measure&&mLen>0?html`<div className="mcard" onPointerDown=${e=>e.stopPropagation()}>
+    <div className="mhead"><b>Measure</b><span className="mono">${mLen.toFixed(2)} mm · ${(mLen/25.4).toFixed(3)} in · ${normDeg(visAng).toFixed(1)}°</span>
+      <button className="mx" title="Clear measurement" onClick=${()=>setMeasure(null)}>×</button></div>
+    <div className="mrow"><span className="meta">Real length</span>
+      <input type="number" step="0.01" min="0" placeholder=${realUnit==='in'?'e.g. 9':'e.g. 228.6'} value=${realLen} onChange=${e=>setRealLen(e.target.value)}/>
+      <select value=${realUnit} onChange=${e=>setRealUnit(e.target.value)}><option value="in">in</option><option value="mm">mm</option></select></div>
+    <div className="row">
+      <button className="primary grow" disabled=${!scalable(mTarget)||!(realMM>0)} title=${!mTarget?'Select the layer to scale':!scalable(mTarget)?'Text, rectangles and ellipses are sized with their own fields':''}
+        onClick=${scaleToMeasure}>Scale ${mTarget?`“${mTarget.name}”`:'layer'} to match</button>
+      <button disabled=${!mTarget} title="Rotate the layer so this line is level (or plumb)" onClick=${levelToMeasure}>Level</button>
+    </div>
+    ${realMM>0?html`<div className="meta">Scale factor ×${(realMM/mLen).toFixed(4)} (${((realMM/mLen-1)*100).toFixed(2)}%)</div>`:null}
+  </div>`:null;
+
+  // ---- two-point alignment ----
+  const [align,setAlignRaw]=useState(()=>({a:null,b:null,ma:null,mb:null,...loadJSON('laserforge.align',{})}));
+  const setAlign=v=>{setAlignRaw(v);saveJSON('laserforge.align',v)};
+  const [scaleRef,setScaleRef]=useState(true); const [alignUndo,setAlignUndo]=useState(null);
+  const alignC=alignCalc(align,settings);
+  const toDesign=m=>m&&[m[0],settings.origin==='bottom-left'?settings.bedH-m[1]:m[1]];
+  const alignMarks=(align.a||align.b||align.ma||align.mb)?{a:align.a,b:align.b,ma:toDesign(align.ma),mb:toDesign(align.mb)}:null;
+  const pickAlign=(k,p)=>{ setAlign({...align,[k]:p}); setTool('select'); addLog(`Design point ${k.toUpperCase()} set`,'sy'); };
+  const goToDesign=p=>{ const y=settings.origin==='bottom-left'?settings.bedH-p[1]:p[1]; send(`G90 G0 X${f3(p[0])} Y${f3(y)}`); };
+  const applyAlign=()=>{ const c=alignC; if(!c||c.error) return;
+    const hasRef=objects.some(o=>o.reference);
+    setAlignUndo({objects:objects.map(o=>({id:o.id,x:o.x,y:o.y,rot:o.rot||0,scale:o.scale})),align});
+    const cs=Math.cos(c.theta),sn=Math.sin(c.theta);
+    setObjects(os=>os.map(o=>{ const T=layerXf(o),k=o.reference&&scaleRef&&c.full?c.ratio:1,dx=T.cx-c.A[0],dy=T.cy-c.A[1];
+      const ncx=c.A2[0]+k*(dx*cs-dy*sn),ncy=c.A2[1]+k*(dx*sn+dy*cs),sc=o.scale*k;
+      return {...o,scale:sc,rot:normDeg((o.rot||0)+c.theta*180/Math.PI),x:ncx-o.w0*sc/2,y:ncy-o.h0*sc/2}; }));
+    // the design points now sit on the material points
+    const B=c.full?(hasRef&&scaleRef?c.B2:[c.A2[0]+(c.B[0]-c.A[0])*cs-(c.B[1]-c.A[1])*sn,c.A2[1]+(c.B[0]-c.A[0])*sn+(c.B[1]-c.A[1])*cs]):align.b&&[align.b[0]+c.A2[0]-c.A[0],align.b[1]+c.A2[1]-c.A[1]];
+    setAlign({...align,a:c.A2,b:B?[+B[0].toFixed(3),+B[1].toFixed(3)]:null});
+    addLog(`Aligned: rotated ${Math.abs(c.theta*180/Math.PI).toFixed(2)}° ${c.theta<0?'counter-clockwise':'clockwise'}, moved ${c.move.toFixed(2)} mm${c.full&&hasRef&&scaleRef&&Math.abs(c.ratio-1)>1e-4?`, reference scaled ×${c.ratio.toFixed(4)}`:''}`,'sy'); };
+  const undoAlign=()=>{ if(!alignUndo) return; const m=new Map(alignUndo.objects.map(o=>[o.id,o]));
+    setObjects(os=>os.map(o=>m.has(o.id)?{...o,...m.get(o.id)}:o)); setAlign(alignUndo.align); setAlignUndo(null); addLog('Alignment undone','sy'); };
+  const flashAlign=()=>runSpots([align.ma,align.mb].filter(Boolean).map(([x,y])=>({x,y})));
+
+  // ---- projects (.laserforge files: layers, embedded images, custom fonts, spots, alignment) ----
+  const fileHandle=useRef(null), projInput=useRef(); const [projName,setProjName]=useState('Untitled');
+  const savedRef=useRef(null); if(savedRef.current===null) savedRef.current=objects;
+  const [,setSavedTick]=useState(0); const dirty=objects!==savedRef.current&&!(objects.length===0&&savedRef.current.length===0);
+  const PICK={types:[{description:'LaserForge project',accept:{'application/json':['.laserforge']}}]};
+  const serialize=()=>{ const images={},keys=new Map(); let n=0;
+    const objs=objects.map(o=>{ const {img,src,...rest}=o; if(o.type==='image'){ let k=keys.get(src); if(!k){k='img'+(++n); keys.set(src,k); images[k]=src;} rest.image=k; } return rest; });
+    const fonts={}; for(const o of objects) if(o.kind==='text'&&fontData.has(o.font)) fonts[o.font]=fontData.get(o.font);
+    return JSON.stringify({app:'LaserForge',kind:'project',version:1,appVersion:APP_VERSION,saved:new Date().toISOString(),objects:objs,images,fonts,spots,align}); };
+  const markSaved=(name)=>{ savedRef.current=objects; if(name) setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1); };
+  const saveProject=async(as=false)=>{
+    try{ const text=serialize();
+      if(window.showSaveFilePicker){
+        let h=fileHandle.current;
+        if(as||!h){ h=await window.showSaveFilePicker({suggestedName:`${projName}.laserforge`,...PICK}); fileHandle.current=h; }
+        const w=await h.createWritable(); await w.write(text); await w.close(); markSaved(h.name);
+      } else {
+        const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:'application/json'})); a.download=`${projName}.laserforge`; a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),2000); markSaved();
+      }
+      addLog(`Saved ${projName==='Untitled'&&fileHandle.current?fileHandle.current.name:projName+'.laserforge'} (${(text.length/1048576).toFixed(1)} MB)`,'sy');
+    }catch(e){ if(e.name!=='AbortError') fail(new Error('Could not save: '+e.message)); } };
+  const loadProject=async(text,name)=>{
+    let d; try{d=JSON.parse(text)}catch(e){throw new Error('That file is not a LaserForge project.')}
+    if(d?.app!=='LaserForge'||d.kind!=='project'||!Array.isArray(d.objects)) throw new Error('That file is not a LaserForge project.');
+    for(const [k,b64] of Object.entries(d.fonts||{})){ try{ const font=opentype.parse(b64ToBuf(b64)); fontCache.set(k,Promise.resolve(font)); fontData.set(k,b64);
+        setFonts(fs=>fs.some(x=>x.key===k)?fs:[...fs,{key:k,name:k.replace(/^file:/,'')}]); }catch(e){ addLog(`A font in the project could not be loaded (${k}); its text keeps its shape but can't be retyped.`,'er'); } }
+    const imgs={}; await Promise.all(Object.entries(d.images||{}).map(([k,src])=>new Promise((res,rej)=>{const im=new Image(); im.onload=()=>{imgs[k]=im;res()}; im.onerror=()=>rej(new Error('An image in the project could not be read.')); im.src=src;})));
+    const objs=d.objects.map(o=>o.type==='image'?{...o,img:imgs[o.image],src:d.images[o.image]}:o).filter(o=>o.type!=='image'||o.img);
+    rasterCache.clear(); nextId=Math.max(0,...objs.map(o=>+o.id||0))+1;
+    hist.current={past:[],future:[],lastKey:null,lastAt:0};
+    setObjectsRaw(objs); savedRef.current=objs; setSelId(null);
+    if(Array.isArray(d.spots)) setSpots(d.spots); if(d.align) setAlign({a:null,b:null,ma:null,mb:null,...d.align});
+    setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1);
+    addLog(`Opened ${name}: ${objs.length} layer${objs.length===1?'':'s'}`,'sy'); };
+  const confirmDiscard=()=>!dirty||confirm('You have unsaved changes. Discard them?');
+  const openProject=async()=>{ if(!confirmDiscard()) return;
+    if(window.showOpenFilePicker){ try{ const [h]=await window.showOpenFilePicker(PICK); const f=await h.getFile(); await loadProject(await f.text(),f.name); fileHandle.current=h; }
+      catch(e){ if(e.name!=='AbortError') fail(e); } }
+    else projInput.current.click(); };
+  const newProject=()=>{ if(!confirmDiscard()) return; hist.current={past:[],future:[],lastKey:null,lastAt:0}; const empty=[]; setObjectsRaw(empty); savedRef.current=empty;
+    setSelId(null); fileHandle.current=null; setProjName('Untitled'); rasterCache.clear(); setSavedTick(t=>t+1); };
+  useEffect(()=>{ const h=e=>{ if(dirty||(connMode==='direct'&&running)){ e.preventDefault(); e.returnValue=''; } }; window.addEventListener('beforeunload',h); return()=>window.removeEventListener('beforeunload',h); });
+  useEffect(()=>{ const h=e=>{ if(!(e.ctrlKey||e.metaKey)) return; const k=e.key.toLowerCase();
+      if(k==='s'){ e.preventDefault(); saveProject(e.shiftKey); } else if(k==='o'){ e.preventDefault(); openProject(); } };
+    window.addEventListener('keydown',h); return()=>window.removeEventListener('keydown',h); });
+
+  const [spots,setSpotsRaw]=useState(()=>{const v=loadJSON('laserforge.spots',[]);return Array.isArray(v)?v.filter(p=>isFinite(p?.x)&&isFinite(p?.y)):[]});
+  const setSpots=v=>{setSpotsRaw(v);saveJSON('laserforge.spots',v)};
+  const MYm=yd=>settings.origin==='bottom-left'?settings.bedH-yd:yd; // design y -> machine Y
+  const r1=v=>Math.round(v*10)/10;
+  const cornersOf=([x0,y0,x1,y1])=>[[x0,y1],[x1,y1],[x1,y0],[x0,y0]].map(([x,y])=>({x:r1(x),y:r1(MYm(y))}));
+  const spotsJob=()=>{const b=jobBounds(burnable,objects); if(b){setSpots(cornersOf(b)); addLog('Spots set to the 4 job corners','sy')}};
+  const spotsLayer=()=>{ if(!sel) return; const T=layerXf(sel);
+    setSpots([...layerCorners(sel).map(([x,y])=>({x:r1(x),y:r1(MYm(y))})),{x:r1(T.cx),y:r1(MYm(T.cy))}]); addLog(`Spots set to ${sel.name}'s corners and center`,'sy'); };
+  const spotsHead=()=>{ if(head) setSpots([...spots,{x:r1(head[0]),y:r1(head[1])}]) };
+  const spotWarned=useRef(false);
+  const runSpots=list=>{
+    const off=list.filter(p=>p.x<0||p.y<0||p.x>settings.bedW||p.y>settings.bedH);
+    if(off.length){ alert(`${off.length} spot${off.length>1?'s are':' is'} outside the bed. Fix ${off.length>1?'them':'it'} first.`); return; }
+    if(!spotWarned.current&&!confirm(`The laser will fire a ${settings.spotPower}% flash ${settings.spotFlashes}× at ${list.length===1?'this spot':`each of ${list.length} spots`}.\n\nWear eye protection.`)) return;
+    spotWarned.current=true;
+    addLog(list.length===1?`Spot ${spots.indexOf(list[0])+1}: X ${list[0].x} Y ${list[0].y}`:`Spot check: ${list.length} spots`,'sy');
+    grbl.startJob(spotGcode(list,settings),[],'Spot check'); setJob({...grbl.job,paused:false}); };
+
+  const frame=()=>{const mode=settings.frameMode||'box', l=frameGcode(burnable,settings,objects,mode);
+    if(l){addLog(`Framing ${mode==='outline'?'the outlines':'the area that will burn'}${settings.framePower>0?' (low-power laser on)':''}`,'sy'); l.forEach(x=>grbl.send(x))}
+    else addLog('Nothing to frame: no visible layer will burn.','er')};
+  const start=()=>{const r=build(); if(!r) return;
+    const nh=objects.filter(o=>o.hidden&&!o.reference&&!o.maskOnly).length; if(nh) addLog(`${nh} hidden layer${nh>1?'s are':' is'} skipped.`,'sy');
+    if(!confirm(`Start the job?\n\n${r.lines.toLocaleString()} lines, about ${fmtTime(r.seconds)}.\n\nThe laser will fire. Wear eye protection and stay with the machine.`)) return;
+    const lines=[]; r.L.forEach((t,i)=>{const c=t.replace(/;.*$/,'').trim(); if(c) lines.push({text:c,seg:r.segOf[i],t:r.tl[i]})});
+    addLog(`Job started: ${lines.length.toLocaleString()} lines`,'sy'); grbl.startJob(lines,r.segs,projName); setJob({...grbl.job,paused:false})};
+  const [skipping,setSkipping]=useState(false);
+  // ---- save & stop for later / resume (server mode) ----
+  const saveForLater=async()=>{
+    if(!confirm('Save this job and stop?\n\nThe laser finishes the few moves already sent to it (a second or two), then stops. '+
+      'You can then switch everything off.\n\nDon\'t move the material. To continue later: connect, press Home, then Resume.')) return;
+    try{ await links.server.park(); }catch(e){ addLog(e.message,'er'); alert(e.message); } };
+  const resumeSaved=async(force=false)=>{ try{ await links.server.resumeSaved(force); }
+    catch(e){ if(/Home first/.test(e.message)&&!force){ addLog(e.message,'er'); } else { addLog(e.message,'er'); alert(e.message); } } };
+  const discardSaved=async()=>{ if(!confirm('Discard the saved job? It can\'t be resumed afterwards.')) return; try{ await links.server.discardSaved(); }catch(e){ addLog(e.message,'er'); } };
+  const nextShape=async()=>{ setSkipping(true);
+    try{ const r=await grbl.skipShape(); if(r) addLog(`Skipped ${r.label}${r.next?`. Continuing with ${r.next}.`:'. That was the last shape.'}`,'sy'); }
+    catch(e){ addLog(e.message,'er') } finally{ setSkipping(false); setJob(grbl.job?{...grbl.job,paused:grbl.paused}:null) } };
+
+  const running=!!(job&&!job.done&&!job.aborted);
+  // Time left: the generator's estimate, corrected by how fast the laser is really getting through it (last 3 min, pauses excluded).
+  const eta=useRef({key:null,samples:[]});
+  const timeLeft=(()=>{ const j=job; if(!j||!j.estTotal||j.done||j.aborted) return null; const E=eta.current,now=Date.now(), done=Math.max(0,(j.estDone||0)-(j.estLead||0)); // what has actually been burned
+    if(E.key!==j.started){E.key=j.started;E.samples=[]}
+    if(!j.paused&&/^Run/.test(status?.state||'')){ const s=E.samples; if(!s.length||now-s[s.length-1][0]>=200) s.push([now,done]); while(s.length&&now-s[0][0]>180000) s.shift(); }
+    // blend from the plain estimate to the measured pace over the first 10 s of running
+    let rate=1; const s=E.samples; if(s.length>2){ const dt=(s[s.length-1][0]-s[0][0])/1000,de=s[s.length-1][1]-s[0][1];
+      if(dt>=3&&de>0){ const w=Math.min(1,dt/10); rate=(1-w)+w*clamp(de/dt,0.1,5); } }
+    return Math.max(0,(j.estTotal-done)/rate); })();
+  const fmtLeft=sec=>sec<10?'a few seconds':sec<120?`about ${Math.round(sec/5)*5} sec`:sec<3600?`about ${Math.round(sec/60)} min`:`about ${Math.floor(sec/3600)} h ${Math.round(sec%3600/60)} min`;
+  const st=status?.state||(connected?'…':'Offline');
+  const stCls=/^Idle/.test(st)?'ok':/^(Run|Jog|Home|Hold)/.test(st)?'warn':/^(Alarm|Door)/.test(st)?'err':'';
+  const head=status?.wpos;
+  // GRBL reports the laser power in the FS field; it is firing when that is above 0 and the machine isn't held/alarmed
+  const laserOn=connected&&!!status&&(status.fs?.[1]||0)>0&&!/^(Hold|Alarm|Door|Sleep)/.test(status.state||'');
+
+  return html`<div className="app" onDragOver=${e=>e.preventDefault()} onDrop=${onDrop}>
+  <header>
+    <div className="brand">Laser<b>Forge</b><span className="ver" title="LaserForge version">v${APP_VERSION}</span></div>
+    ${srv?.version&&srv.version!==APP_VERSION?html`<span className="chip err" title="laserforge.html and laserforge_server.py are from different releases. Replace both files with the latest versions and restart the server.">Server v${srv.version} ≠ page v${APP_VERSION}: update both files</span>`:null}
+    <span className=${'chip '+(connected?'ok':'')}>${connected?'Connected':'Not connected'}</span>
+    <span className=${'chip '+stCls}>${st}</span>
+    ${head?html`<span className="chip mono">X ${head[0].toFixed(2)}  Y ${head[1].toFixed(2)}</span>`:null}
+    <div className="spacer"></div>
+    <span className="proj" title=${dirty?'Unsaved changes':'Saved'}>${projName}${dirty?html`<b> •</b>`:''}</span>
+    <button title="Start a new, empty project" onClick=${newProject}>New</button>
+    <button title="Open a project (Ctrl+O)" onClick=${openProject}>Open</button>
+    <button title="Save (Ctrl+S). Save As: Ctrl+Shift+S" onClick=${()=>saveProject(false)}>Save</button>
+    <input ref=${projInput} type="file" accept=".laserforge,.json,application/json" hidden onChange=${async e=>{const f=e.target.files[0]; e.target.value=''; if(f){ try{ await loadProject(await f.text(),f.name) }catch(err){ fail(err) } }}}/>
+    <span className="hsep"></span>
+    <button title="Undo (Ctrl+Z)" disabled=${!hist.current.past.length} onClick=${undo}>↶ Undo</button>
+    <button title="Redo (Ctrl+Y)" disabled=${!hist.current.future.length} onClick=${redo}>↷ Redo</button>
+    <button onClick=${()=>fileRef.current.click()}>Import SVG / image</button>
+    <input ref=${fileRef} type="file" accept=".svg,image/*" multiple hidden onChange=${e=>{for(const f of e.target.files) importFile(f); e.target.value=''}}/>
+  </header>
+
+  <aside>
+    ${connMode==='direct'&&!('serial' in navigator)?html`<div className="banner">This browser can't talk to USB devices. Open LaserForge in Chrome or Edge to control the laser. You can still design and save G-code.</div>`:null}
+    <section>
+      <h3>Machine</h3>
+      ${srv?html`<div className="seg mini" style=${{marginBottom:8}}>
+          <button className=${connMode==='server'?'on':''} disabled=${connected||!srv.available} title=${srv.available?'The server sends the G-code, so jobs keep running if the browser closes or crashes':'Install pyserial on the server computer first: pip install pyserial'}
+            onClick=${()=>setSettings({connMode:'server'})}>Through the server</button>
+          <button className=${connMode==='direct'?'on':''} disabled=${connected} title="This browser talks to the laser over USB directly" onClick=${()=>setSettings({connMode:'direct'})}>Browser USB</button>
+        </div>
+        ${!srv.available?html`<div className="meta" style=${{marginBottom:8}}>To keep jobs running if the browser crashes, run <span className="mono">pip install pyserial</span> on this computer and restart the server.</div>`:null}`:null}
+      ${connMode==='server'&&!connected?html`<div className="row" style=${{marginBottom:6}}>
+          <input type="text" className="wide mono" list="lf-ports" placeholder="Port, e.g. COM5" value=${settings.serverPort||''} onChange=${e=>setSettings({serverPort:e.target.value})} style=${{flex:1,width:'auto'}}/>
+          <datalist id="lf-ports">${ports.map(p=>html`<option key=${p.device} value=${p.device}>${p.description}</option>`)}</datalist>
+          <button title="Look for ports again" onClick=${refreshPorts}>↻</button>
+        </div>
+        ${ports.length?html`<div className="meta" style=${{marginBottom:6}}>${ports.map(p=>`${p.device}: ${p.description}`).join(' · ')}</div>`:null}`:null}
+      <div className="row">
+        ${connected?html`<button className="grow" onClick=${()=>grbl.disconnect()}>Disconnect</button>`
+          :html`<button className="primary grow" disabled=${connMode==='direct'&&!('serial' in navigator)} onClick=${connect}>Connect laser</button>`}
+        <select value=${settings.baud} onChange=${e=>setSettings({baud:+e.target.value})} disabled=${connected}>
+          ${[115200,250000,230400,57600].map(b=>html`<option key=${b} value=${b}>${b}</option>`)}</select>
+      </div>
+      ${settings.baud!==115200?html`<div className="meta" style=${{color:'var(--warn)',marginTop:6}}>Falcon lasers use 115200. Other speeds will connect but get no sensible reply.</div>`:null}
+      ${connected?html`<div className="meta" style=${{marginTop:6}}>${connMode==='server'?`Connected through the server${links.server.port?` on ${links.server.port}`:''}. Jobs keep running if this browser closes.`:'Connected from this browser. Closing or reloading this tab stops a running job.'}</div>`:null}
+      <div className="row">
+        <button className="grow" disabled=${!connected||running} onClick=${()=>send('$H')}>Home</button>
+        <button className="grow" disabled=${!connected} onClick=${()=>send('$X')}>Unlock</button>
+        <button className="grow" disabled=${!connected||running} onClick=${()=>send('$$')}>$$ Settings</button>
+      </div>
+    </section>
+    <section>
+      <h3>Jog</h3>
+      <div className="row" style=${{alignItems:'flex-start',gap:12}}>
+        <div className="jog">
+          <span></span><button disabled=${!connected||running} onClick=${()=>jog(0,1)}>▲</button><span></span>
+          <button disabled=${!connected||running} onClick=${()=>jog(-1,0)}>◀</button>
+          <button title="Go to work origin" disabled=${!connected||running} onClick=${()=>send('G90 G0 X0 Y0')}>⌂</button>
+          <button disabled=${!connected||running} onClick=${()=>jog(1,0)}>▶</button>
+          <span></span><button disabled=${!connected||running} onClick=${()=>jog(0,-1)}>▼</button><span></span>
+        </div>
+        <div style=${{flex:1}}>
+          <div className="seg">${[0.1,1,10,50].map(v=>html`<button key=${v} className=${settings.jogStep===v?'on':''} onClick=${()=>setSettings({jogStep:v})}>${v}</button>`)}</div>
+          <div className="meta" style=${{marginTop:4}}>step (mm)</div>
+          <${Num} label="Speed" value=${settings.jogSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setSettings({jogSpeed:v})}/>
+        </div>
+      </div>
+      <div className="row"><button className="grow" disabled=${!connected||running} onClick=${()=>{send('G10 L20 P1 X0 Y0');addLog('Work origin set to current head position','sy')}}>Set origin here</button></div>
+    </section>
+    <${SpotsPanel} spots=${spots} setSpots=${setSpots} settings=${settings} setSettings=${setSettings}
+      canAddHead=${connected&&!!head} canRun=${connected&&!running&&!/^Alarm/.test(st)} canJob=${burnable.length>0} canLayer=${!!sel}
+      onAddHead=${spotsHead} onJobCorners=${spotsJob} onLayerCorners=${spotsLayer} onGo=${i=>runSpots([spots[i]])} onRun=${()=>runSpots(spots)}/>
+    <${AlignPanel} align=${align} setAlign=${setAlign} calc=${alignC} settings=${settings} connected=${connected} head=${head}
+      canMove=${connected&&!running&&!/^Alarm/.test(st)} hasRef=${objects.some(o=>o.reference)} scaleRef=${scaleRef} setScaleRef=${setScaleRef}
+      canUndo=${!!alignUndo} tool=${tool} setTool=${setTool} onGo=${goToDesign} onApply=${applyAlign} onUndo=${undoAlign} onFlash=${flashAlign}/>
+    <section>
+      <details>
+        <summary>Machine settings</summary>
+        <${Num} label="Bed width" value=${settings.bedW} min=${10} unit="mm" onChange=${v=>setSettings({bedW:v})}/>
+        <${Num} label="Bed height" value=${settings.bedH} min=${10} unit="mm" onChange=${v=>setSettings({bedH:v})}/>
+        <${Num} label="Max S ($30)" value=${settings.maxS} min=${1} unit="" onChange=${v=>setSettings({maxS:v})}/>
+        <${Sel} label="Origin" value=${settings.origin} onChange=${v=>setSettings({origin:v})} options=${[['bottom-left','Front-left'],['top-left','Back-left']]}/>
+        <${Num} label="Raster overscan" value=${settings.overscan} step=${0.5} min=${0} unit="mm" onChange=${v=>setSettings({overscan:v})}/>
+        <${Num} label="Frame speed" value=${settings.frameSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setSettings({frameSpeed:v})}/>
+        <${Num} label="Frame power" value=${settings.framePower} step=${0.5} min=${0} max=${5} unit="%" onChange=${v=>setSettings({framePower:v})}/>
+        <div className="meta">Frame power above 0 shows the outline with a faint beam (max 5%). Keep it low enough not to mark.</div>
+      </details>
+    </section>
+    <section className="console">
+      <h3>Console</h3>
+      <div className="log mono" ref=${logRef}>${log.map(l=>html`<div key=${l.id} className=${l.cls}>${l.text}</div>`)}</div>
+      <div className="row" style=${{marginTop:6}}>
+        <input type="text" className="wide mono" placeholder=${connected?'Send a command, e.g. $$ or ?':'Connect to send commands'} disabled=${!connected} value=${cmd}
+          onChange=${e=>setCmd(e.target.value)} onKeyDown=${e=>{if(e.key==='Enter'){send(cmd);setCmd('')}}}/>
+      </div>
+    </section>
+  </aside>
+
+  <${BedCanvas} settings=${settings} objects=${objects} selId=${selId} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
+     tool=${tool} setTool=${setTool} onCreate=${createShape} onTab=${toggleTab} alignMarks=${alignMarks} onPick=${pickAlign}
+     measure=${measure} setMeasure=${setMeasure} measureCard=${measureCard} onTransform=${transformLayer} onCurve=${editCurve}
+     onSelect=${setSelId} onMove=${(id,x,y,t)=>update(id,{x,y},`drag:${id}:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
+
+  <aside className="right">
+    <section>
+      <h3>Layers</h3>
+      <div className="objlist">
+        ${objects.length?objects.map(o=>html`<div key=${o.id} className=${'obj'+(o.id===selId?' sel':'')+(o.hidden?' off':'')} onClick=${()=>setSelId(o.id)}>
+          <button className="eye" title=${o.hidden?'Hidden: not shown and not burned. Click to show.':'Visible. Click to hide (hidden layers are not burned).'}
+            onClick=${e=>{e.stopPropagation(); update(o.id,{hidden:!o.hidden},null)}} dangerouslySetInnerHTML=${{__html:o.hidden?EYE_OFF:EYE}}></button>
+          <span className="sw" style=${{background:colorFor(o)}}></span><span className="nm">${o.name}</span>
+          <span className="ty">${o.reference?`Reference${o.locked?' 🔒':''}`:o.maskOnly?'Clip shape':o.type==='image'?(o.clipId!=null?'Image ✂':'Image'):o.mode==='fill'?'Fill':'Line'}</span></div>`)
+        :html`<div className="empty">No items yet.</div>`}
+      </div>
+    </section>
+
+    ${sel?html`<section key=${sel.id}>
+      <h3>${sel.name}</h3>
+      ${sel.kind==='text'?html`<div className="textedit">
+        <textarea ref=${textRef} rows="3" value=${sel.text} placeholder="Type your text" onChange=${e=>editText(sel,{text:e.target.value})}></textarea>
+        <label className="field"><span>Font</span>
+          <select className="picker" value=${sel.font} onChange=${e=>editText(sel,{font:e.target.value})}>
+            ${fonts.map(f=>html`<option key=${f.key} value=${f.key}>${f.name}</option>`)}</select></label>
+        <div className="row" style=${{justifyContent:'flex-end'}}>
+          <button onClick=${()=>fontFileRef.current.click()} title="Use a .ttf, .otf or .woff font from your computer, e.g. from C:\\Windows\\Fonts">Load font file…</button>
+          <input ref=${fontFileRef} type="file" accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff" hidden onChange=${e=>{if(e.target.files[0]) loadFontFile(e.target.files[0]); e.target.value=''}}/>
+        </div>
+        <${Num} label="Font size" value=${sel.fontSize} step=${0.5} min=${1} max=${300} unit="mm" onChange=${v=>editText(sel,{fontSize:v})}/>
+        <${Num} label="Line spacing" value=${sel.lineHeight} step=${0.05} min=${0.6} max=${3} unit="×" onChange=${v=>editText(sel,{lineHeight:v})}/>
+        <div className="seg" style=${{margin:'6px 0 10px'}}>${[['left','Left'],['center','Center'],['right','Right']].map(([v,t])=>html`
+          <button key=${v} className=${sel.align===v?'on':''} onClick=${()=>editText(sel,{align:v})}>${t}</button>`)}</div>
+      </div>`:null}
+      ${sel.type==='image'?html`<div className="refbox">
+        <label className="check" style=${{margin:0}}><input type="checkbox" checked=${!!sel.reference} onChange=${e=>update(sel.id,{reference:e.target.checked,locked:e.target.checked?sel.locked:false,opacity:sel.opacity??60})}/>
+          <b>Reference only</b> (shown for positioning, never burned)</label>
+        ${sel.reference?html`
+          <${Num} label="Opacity" value=${sel.opacity??60} step=${5} min=${5} max=${100} unit="%" onChange=${v=>update(sel.id,{opacity:v})}/>
+          <label className="check"><input type="checkbox" checked=${!!sel.locked} onChange=${e=>update(sel.id,{locked:e.target.checked})}/> Lock (can't be dragged on the bed)</label>`:null}
+      </div>`:null}
+      ${!sel.reference?html`<${PresetPicker} sel=${sel} presets=${presets} onAssign=${assignPreset} onSaveNew=${()=>{setLibOpen(true);setForm(newForm(sel,presets.find(x=>x.id===sel.presetId)))}}/>`:null}
+      ${sel.type==='vector'?html`<div className="seg" style=${{marginBottom:8}}>
+        <button className=${sel.mode==='line'?'on':''} onClick=${()=>update(sel.id,{mode:'line',speed:300,power:100,passes:1})}>Line (cut / score)</button>
+        <button className=${sel.mode==='fill'?'on':''} onClick=${()=>update(sel.id,{mode:'fill',speed:3000,power:40,passes:1})}>Fill (engrave)</button></div>`:null}
+      <${Num} label="X" value=${sel.x} step=${0.1} unit="mm" onChange=${v=>update(sel.id,{x:v})}/>
+      <${Num} label="Y" value=${settings.origin==='bottom-left'?settings.bedH-sel.y-sel.h0*sel.scale:sel.y} step=${0.1} unit="mm"
+        onChange=${v=>update(sel.id,{y:settings.origin==='bottom-left'?settings.bedH-v-sel.h0*sel.scale:v})}/>
+      ${sel.kind==='text'?html`<div className="meta" style=${{margin:'2px 0 4px'}}>Size ${f3(sel.w0)} × ${f3(sel.h0)} mm. Change it with Font size.</div>`
+       :sel.kind==='rect'||sel.kind==='ellipse'?html`
+        <${Num} label="Width" value=${sel.shapeW} step=${0.1} min=${0.5} unit="mm" onChange=${v=>editShape(sel,{shapeW:v})}/>
+        <${Num} label="Height" value=${sel.shapeH} step=${0.1} min=${0.5} unit="mm" onChange=${v=>editShape(sel,{shapeH:v})}/>
+        ${sel.kind==='rect'?html`<${Num} label="Corner radius" value=${sel.radius} step=${0.5} min=${0} unit="mm" onChange=${v=>editShape(sel,{radius:v})}/>`:null}`
+       :html`
+        <${Num} label="Width" value=${sel.w0*sel.scale} step=${0.1} min=${0.1} unit="mm" onChange=${v=>resize(sel,v/sel.w0)}/>
+        <${Num} label="Height" value=${sel.h0*sel.scale} step=${0.1} min=${0.1} unit="mm" onChange=${v=>resize(sel,v/sel.h0)}/>`}
+      <label className="field" title="Degrees, positive turns clockwise on screen"><span>Rotation</span><div className="inp">
+        <button className="rotb" title="Rotate 90° left" onClick=${()=>update(sel.id,{rot:normDeg((sel.rot||0)-90)})}>⟲</button>
+        <button className="rotb" title="Rotate 90° right" onClick=${()=>update(sel.id,{rot:normDeg((sel.rot||0)+90)})}>⟳</button>
+        <${RotNum} value=${sel.rot||0} onChange=${v=>update(sel.id,{rot:normDeg(v)})}/><em>°</em></div></label>
+      <div className="row" style=${{margin:'6px 0 10px'}}>
+        <button className="grow" onClick=${()=>update(sel.id,{x:(settings.bedW-sel.w0*sel.scale)/2,y:(settings.bedH-sel.h0*sel.scale)/2})}>Center on bed</button>
+        <button title="Duplicate (Ctrl+D)" onClick=${()=>duplicate(sel.id)}>Duplicate</button>
+        <button className="danger" onClick=${()=>remove(sel.id)}>Delete</button>
+      </div>
+      ${!sel.reference?html`
+      <${Num} label="Speed" value=${sel.speed} step=${50} min=${1} unit="mm/m" onChange=${v=>update(sel.id,{speed:v})}/>
+      <${Num} label="Power" value=${sel.power} step=${1} min=${0} max=${100} unit="%" onChange=${v=>update(sel.id,{power:v})}/>
+      <${Num} label="Passes" value=${sel.passes} step=${1} min=${1} max=${50} unit="" onChange=${v=>update(sel.id,{passes:Math.round(v)})}/>`:null}
+      ${sel.type==='vector'&&(sel.maskOnly||objects.some(o=>o.clipId===sel.id))?html`<div className="clipbox">
+        <div className="meta">Clip shape for ${objects.filter(o=>o.clipId===sel.id).map(o=>o.name).join(', ')||'no images yet'}.</div>
+        <label className="check"><input type="checkbox" checked=${!!sel.maskOnly} onChange=${e=>update(sel.id,{maskOnly:e.target.checked})}/> Don't burn this outline</label>
+      </div>`:null}
+      ${sel.kind==='curve'&&tool==='select'?html`<div className="meta" style=${{margin:'0 0 8px'}}>Drag the diamond points to reshape. Double-click a point to remove it, or double-click the line to add one.</div>`:null}
+      ${sel.type==='vector'&&sel.mode==='line'&&!sel.maskOnly?html`<div className="tabsbox">
+        <div className="tabhead"><span>Tabs</span><span className="meta">${sel.tabs?.length?`${sel.tabs.length} tab${sel.tabs.length>1?'s':''}`:'None'}</span></div>
+        ${sel.tabs?.length?html`
+          <${Num} label="Tab width" value=${sel.tabWidth??1} step=${0.1} min=${0.1} max=${20} unit="mm" onChange=${v=>update(sel.id,{tabWidth:v})}/>
+          <label className="check"><input type="checkbox" checked=${sel.cutTabsAtEnd!==false} onChange=${e=>update(sel.id,{cutTabsAtEnd:e.target.checked})}/> Cut the tabs at the end of the job</label>`
+          :html`<div className="meta" style=${{marginBottom:6}}>Tabs hold parts in place during every pass. They are cut last, so parts drop at the very end.</div>`}
+        <div className="row">
+          <button className=${'grow'+(tool==='tab'?' primary':'')} onClick=${()=>setTool(tool==='tab'?'select':'tab')}>${tool==='tab'?'Done adding tabs':'Add tabs'}</button>
+          <button disabled=${!sel.tabs?.length} onClick=${()=>update(sel.id,{tabs:[]})}>Clear</button>
+        </div>
+      </div>`:null}
+      ${sel.type==='vector'&&sel.mode==='fill'?html`<${Num} label="Line interval" value=${sel.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>update(sel.id,{interval:v})}/>`:null}
+      ${sel.type==='image'&&!sel.reference?html`
+        <div className="clipbox">
+          <label className="field"><span>Clip to shape</span>
+            <select className="picker" value=${sel.clipId??''} onChange=${e=>setClip(sel,e.target.value)}>
+              <option value="">None (whole image)</option>
+              ${objects.filter(canClip).map(o=>html`<option key=${o.id} value=${o.id}>${o.name}</option>`)}
+            </select></label>
+          <div className="meta">${sel.clipId!=null?'Only the part inside the shape is engraved.'
+            :objects.some(canClip)?'Pick a closed shape to engrave only inside it.':'Draw a closed outline with the Curve tool (C) around the part to keep, then pick it here.'}</div>
+        </div>
+        <${Sel} label="Mode" value=${sel.dither} onChange=${v=>update(sel.id,{dither:v})} options=${[['floyd','Dither (Floyd–Steinberg)'],['threshold','Threshold'],['grayscale','Grayscale (varies power)']]}/>
+        ${sel.dither==='grayscale'?html`<${Num} label="Min power" value=${sel.minPower} step=${1} min=${0} max=${100} unit="%" onChange=${v=>update(sel.id,{minPower:v})}/>`:null}
+        <${Num} label="Resolution" value=${sel.lpmm} step=${1} min=${1} max=${30} unit="lines/mm" onChange=${v=>update(sel.id,{lpmm:v})}/>
+        <${Num} label="Brightness" value=${sel.brightness} step=${5} min=${-100} max=${100} unit="" onChange=${v=>update(sel.id,{brightness:v})}/>
+        <${Num} label="Contrast" value=${sel.contrast} step=${5} min=${-100} max=${100} unit="" onChange=${v=>update(sel.id,{contrast:v})}/>
+        <label className="check"><input type="checkbox" checked=${sel.invert} onChange=${e=>update(sel.id,{invert:e.target.checked})}/> Invert (for dark materials or slate)</label>`:null}
+    </section>`:null}
+
+    <${Library} presets=${presets} storeMode=${storeMode} open=${libOpen} setOpen=${setLibOpen} sel=${sel}
+      picked=${picked} setPicked=${setPicked} expanded=${expanded} toggleExpanded=${toggleExpanded} form=${form} setForm=${setForm}
+      onAssign=${assignPreset} onSaveForm=${saveForm} onUpdateFromLayer=${updateFromLayer} onDelete=${deletePreset}
+      onExport=${exportPresets} onImport=${importPresets}/>
+
+    <section>
+      <h3>Job</h3>
+      <div className="row">
+        <button className="grow" disabled=${!burnable.length} onClick=${build}>Estimate</button>
+        <button className="grow" disabled=${!burnable.length} onClick=${saveGcode}>Save G-code</button>
+      </div>
+      ${estimate?html`<div className="meta" style=${{marginTop:6}}>${estimate.lines.toLocaleString()} lines · about ${fmtTime(estimate.seconds)}</div>`:null}
+      <div className="row" style=${{marginTop:10}}>
+        <div className="framegrp">
+          <button className="grow" disabled=${!connected||running||!burnable.length} onClick=${frame}>Frame</button>
+          <div className="seg mini">${[['box','Box','Trace one rectangle around everything that burns'],['outline','Outline','Trace each clip shape, or a snug outline around each layer']].map(([v,t,tip])=>html`
+            <button key=${v} title=${tip} className=${(settings.frameMode||'box')===v?'on':''} onClick=${()=>setSettings({frameMode:v})}>${t}</button>`)}</div>
+        </div>
+        <button className="primary grow" disabled=${!connected||running||!burnable.length||/^Alarm/.test(st)} onClick=${start}>Start</button>
+      </div>
+      <div className="row">
+        ${job?.paused?html`<button className="grow" disabled=${!running} onClick=${()=>grbl.resume()}>Resume</button>`
+          :html`<button className="grow" disabled=${!running} onClick=${()=>grbl.hold()}>Pause</button>`}
+        <button className="grow" disabled=${!running||skipping||!job?.segCount} title="Stop burning the current shape and its remaining passes, then carry on with the next shape" onClick=${nextShape}>${skipping?'Skipping…':'Next shape ⏭'}</button>
+        <button className="danger grow" disabled=${!connected} onClick=${()=>{grbl.stop();addLog('Stopped. Laser off. Unlock or Home before the next job.','er')}}>Stop</button>
+      </div>
+      ${connMode==='server'&&running?html`<div className="row">
+        <button className="grow" disabled=${machineInfo.parking||skipping} title="Stop at an exact point and save the job, so you can switch everything off and continue later" onClick=${saveForLater}>
+          ${machineInfo.parking?'Saving…':'⏏ Save & stop for later'}</button></div>`:null}
+      ${connMode==='server'&&machineInfo.saved&&!running?html`<div className="savedcard">
+        <div className="cardh">Saved job: ${machineInfo.saved.name||'untitled'}</div>
+        <div className="progress"><div style=${{width:(100*machineInfo.saved.index/Math.max(1,machineInfo.saved.total))+'%'}}></div></div>
+        <div className="meta">${Math.round(100*machineInfo.saved.index/Math.max(1,machineInfo.saved.total))}% done · saved ${new Date(machineInfo.saved.savedAt*1000).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})}
+          ${machineInfo.saved.estTotal?` · about ${fmtLeft(Math.max(0,machineInfo.saved.estTotal-machineInfo.saved.estDone)).replace(/^about /,'')} of burning left (plain estimate)`:''}</div>
+        ${!connected?html`<div className="meta" style=${{marginTop:6}}>Connect the laser, then Home, then Resume.</div>`
+          :!machineInfo.homed?html`<div className="anote warn">Press <b>Home</b> first so the laser knows exactly where it is. Unlock alone would put the rest of the job in the wrong place.
+              <div className="row" style=${{marginTop:6}}><button className="grow" onClick=${()=>send('$H')}>Home now</button>
+              <button title="Only if your laser has no homing switches and the head is exactly where it was" onClick=${()=>{ if(confirm('Resume without homing? Only do this if the laser has not been switched off or moved since the job was saved.')) resumeSaved(true) }}>Resume anyway…</button></div></div>`:null}
+        <div className="row" style=${{marginTop:8}}>
+          <button className="primary grow" disabled=${!connected||!machineInfo.homed||/^Alarm/.test(st)} onClick=${()=>resumeSaved(false)}>Resume</button>
+          <button onClick=${discardSaved}>Discard</button>
+        </div>
+      </div>`:null}
+      ${job?html`<div>
+        <div className="progress"><div style=${{width:(100*job.acked/Math.max(1,job.total))+'%'}}></div></div>
+        <div className="meta">${job.resumedFrom!=null?`Resumed from ${Math.round(job.resumedFrom*100)}% · `:''}${job.parked?'Saved for later':job.aborted?'Stopped':job.done?'Finished':job.paused?'Paused':job.sent?'Finishing the last moves':'Running'} · ${job.acked.toLocaleString()} / ${job.total.toLocaleString()} lines${job.skipCount?` · ${job.skipCount} skipped`:''}${job.errors?` · ${job.errors} errors`:''}</div>
+        ${timeLeft!=null?html`<div className="eta" data-sec=${Math.round(timeLeft)}><b>${fmtLeft(timeLeft)}</b> left${job.paused?' (paused)':''}${job.started?html`<span className="meta"> · ${fmtTime((Date.now()-job.started)/1000)} so far</span>`:null}</div>`
+          :job.done&&job.started&&job.finished?html`<div className="eta">Took <b>${fmtTime((job.finished-job.started)/1000)}</b></div>`:null}
+      </div>`:null}
+    </section>
+  </aside>
+  </div>`;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
+</script>
+</body>
+</html>
