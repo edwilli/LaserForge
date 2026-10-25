@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LaserForge local server.
 
-Serves laserforge.html at http://localhost:8765, keeps your material library in
+Serves the LaserForge page (app/) at http://localhost:8765, keeps your material library in
 laserforge.db (SQLite) next to this file, and can drive the laser itself: the
 server streams the G-code, so a job keeps running if the browser closes or crashes.
 
@@ -13,7 +13,7 @@ server streams the G-code, so a job keeps running if the browser closes or crash
     python laserforge_server.py --plain (simple text output instead of the live dashboard)
     python laserforge_server.py --port=8766 --data=some/folder   (other port; library elsewhere)
 
-Keep laserforge.html and the vendor/ folder in the same folder as this script.
+Keep the app/ and vendor/ folders in the same folder as this script.
 """
 import hashlib
 import hmac
@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-VERSION = "0.21"   # matches APP_VERSION in laserforge.html
+VERSION = "0.22"   # the only place the version is set; the page gets it from here
 
 
 def arg_value(name, default=None):
@@ -43,7 +43,8 @@ def arg_value(name, default=None):
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(arg_value("data", HERE)).resolve()   # --data=DIR keeps the library and saved job elsewhere (the tests use this)
-APP = HERE / "laserforge.html"
+APP_DIR = HERE / "app"                        # the page: index.html, style.css and js/
+APP = APP_DIR / "index.html"
 DB = DATA / "laserforge.db"
 SAVED = DATA / "laserforge_saved_job.json"   # a job stopped with "Save for later", resumable after a power-off
 VENDOR = HERE / "vendor"                      # bundled React, htm, opentype.js and fonts (works offline)
@@ -51,7 +52,7 @@ ACCESS = DATA / "laserforge_access.json"      # the --lan access code
 HOST, PORT = "127.0.0.1", int(arg_value("port", 8765))
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 LAN = "--lan" in sys.argv
-CONTENT_TYPES = {".js": "text/javascript; charset=utf-8", ".woff": "font/woff", ".woff2": "font/woff2",
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff": "font/woff", ".woff2": "font/woff2",
                  ".txt": "text/plain; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
 
@@ -163,11 +164,67 @@ def connect():
     return con
 
 
+SETTINGS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,                 -- "machine", "spots" or "align"
+    value      TEXT NOT NULL,                    -- JSON
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)"""
+# Machine settings the page may store (bed size, max power, jog and spot settings, the laser's port...).
+MACHINE_KEYS = {"bedW", "bedH", "maxS", "origin", "baud", "overscan", "frameSpeed", "framePower", "frameMode",
+                "jogStep", "jogSpeed", "spotPower", "spotFlashes", "spotOn", "spotOff", "spotPause", "serverPort"}
+
+
+def clean_setting(key, value):
+    """Check a setting the page wants to save. Returns the value to store, or raises ValueError."""
+    if key == "machine":
+        if not isinstance(value, dict):
+            raise ValueError("Machine settings must be an object")
+        out = {}
+        for k, v in value.items():
+            if k not in MACHINE_KEYS:
+                continue
+            if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+                raise ValueError(f"Bad value for {k}")
+            if isinstance(v, float) and not math.isfinite(v):
+                raise ValueError(f"Bad value for {k}")
+            out[k] = v[:200] if isinstance(v, str) else v
+        return out
+    if key == "spots":
+        if not isinstance(value, list) or len(value) > 500:
+            raise ValueError("Spots must be a list")
+        return value
+    if key == "align":
+        if not isinstance(value, dict):
+            raise ValueError("Alignment must be an object")
+        return value
+    raise ValueError("Unknown setting")
+
+
+def load_settings():
+    con = connect()
+    try:
+        return {r["key"]: json.loads(r["value"]) for r in con.execute("SELECT key, value FROM settings")}
+    finally:
+        con.close()
+
+
+def save_setting(key, value):
+    con = connect()
+    try:
+        with con:
+            con.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET "
+                        "value = excluded.value, updated_at = CURRENT_TIMESTAMP", (key, json.dumps(value)))
+    finally:
+        con.close()
+
+
 def init_db():
     con = connect()
     try:
         cols = {r["name"] for r in con.execute("PRAGMA table_info(presets)")}
         with con:
+            con.execute(SETTINGS_SCHEMA)
             if not cols:
                 con.execute(SCHEMA)
             elif "title" not in cols:
@@ -1164,21 +1221,23 @@ class Handler(BaseHTTPRequestHandler):
         time.sleep(0.5)  # slows down guessing
         self.send_login(401, "That code isn't right. Check the LaserForge window on the laser computer.")
 
-    def send_vendor(self, path):
-        """Serve a bundled library or font from vendor/, never anything outside it."""
-        root = VENDOR.resolve()
+    def send_static(self, folder, rel, cache):
+        """Serve a file from folder (app/ or vendor/), never anything outside it."""
+        root = folder.resolve()
         try:
-            target = (root / unquote(path[len("/vendor/"):])).resolve()
+            target = (root / unquote(rel)).resolve()
         except (OSError, ValueError):
             return self.send_json(404, {"error": "Not found"})
         ctype = CONTENT_TYPES.get(target.suffix.lower())
         if root not in target.parents or not ctype or not target.is_file():
             return self.send_json(404, {"error": "Not found"})
         body = target.read_bytes()
+        if target == APP.resolve():
+            body = body.replace(b"{{VERSION}}", VERSION.encode())
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "max-age=86400")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
 
@@ -1212,18 +1271,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return
         path = self.path.split("?", 1)[0]
-        if path in ("/", "/laserforge.html"):
-            if not APP.exists():
-                return self.send_json(404, {"error": f"{APP.name} must be in the same folder as this script"})
-            body = APP.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+        if path in ("/", "/index.html"):
+            self.send_static(APP_DIR, "index.html", "no-store")
+        elif path == "/laserforge.html":   # the page's address before 0.22; keep old bookmarks working
+            self.send_response(301)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
             self.end_headers()
-            self.wfile.write(body)
         elif path.startswith("/vendor/"):
-            self.send_vendor(path)
+            self.send_static(VENDOR, path[len("/vendor/"):], "max-age=86400")
         elif path == "/api/machine":
             MACHINE.viewers[(self.client_address[0], self.headers.get("User-Agent", ""))] = time.time()
             self.send_json(200, MACHINE.snapshot())
@@ -1233,6 +1289,8 @@ class Handler(BaseHTTPRequestHandler):
             q = self.path.split("?", 1)[1] if "?" in self.path else ""
             since = int(re.search(r"since=(\d+)", q).group(1)) if re.search(r"since=(\d+)", q) else 0
             self.send_json(200, MACHINE.log_since(since))
+        elif path == "/api/settings":
+            self.send_json(200, load_settings())
         elif path == "/api/presets":
             con = connect()
             try:
@@ -1240,10 +1298,12 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 con.close()
             self.send_json(200, [to_api(r) for r in rows])
+        elif not path.startswith("/api/"):
+            self.send_static(APP_DIR, path.lstrip("/"), "no-cache")   # style.css, js/*.js
         else:
             self.send_json(404, {"error": "Not found"})
 
-    def read_json(self, limit):
+    def read_json(self, limit, obj=True):
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             self.send_json(415, {"error": "Expected application/json"})
             return None
@@ -1252,7 +1312,7 @@ class Handler(BaseHTTPRequestHandler):
             if length > limit:
                 raise ValueError("Request too large")
             data = json.loads(self.rfile.read(length) or b"{}")
-            if not isinstance(data, dict):
+            if obj and not isinstance(data, dict):
                 raise ValueError("Expected a JSON object")
             return data
         except ValueError as e:
@@ -1330,9 +1390,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, to_api(saved))
 
     def do_PUT(self):
-        """Change one existing preset (rename it, or replace its settings)."""
+        """Change one existing preset (rename it, or replace its settings), or save a setting."""
         if not self.host_ok():
             return
+        if self.path.startswith("/api/settings/"):
+            data = self.read_json(1_000_000, obj=False)
+            if data is None:
+                return
+            key = self.path[len("/api/settings/"):]
+            try:
+                value = clean_setting(key, data)
+            except ValueError as e:
+                return self.send_json(404 if str(e) == "Unknown setting" else 400, {"error": str(e)})
+            save_setting(key, value)
+            return self.send_json(200, {key: value})
         preset_id = self.preset_id()
         if preset_id is None:
             return
@@ -1380,7 +1451,7 @@ class Server(ThreadingHTTPServer):
 
 def main():
     if not APP.exists():
-        print(f"Can't find {APP.name}. Put it in the same folder as this script: {HERE}")
+        print(f"Can't find app/index.html. Keep the app/ folder in the same folder as this script: {HERE}")
         sys.exit(1)
     DATA.mkdir(parents=True, exist_ok=True)
     init_db()

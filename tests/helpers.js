@@ -105,7 +105,6 @@ async function saveGcode(page) {
 
 /** Connect through the LaserForge server to a simulator. */
 async function connectServer(page, sim) {
-  await page.waitForSelector('button:has-text("Through the server")');
   await page.locator('input[list=lf-ports]').fill(sim.port);
   await page.evaluate(() => document.activeElement.blur());
   await page.click('button:has-text("Connect laser")');
@@ -123,65 +122,10 @@ async function waitFinished(page, timeout = 60000) {
 }
 const logText = page => page.locator('.log').innerText();
 
-/**
- * An in-page GRBL for "Browser USB" mode (Web Serial). Install with page.addInitScript(fakeSerial).
- * window.__exec lists finished moves; window.__alarmNow() trips a hard limit.
- */
-function fakeSerial() {
-  const W = window; W.__exec = []; W.__rx = [];
-  let ctrl; const readable = new ReadableStream({ start(c) { ctrl = c } });
-  const enc = new TextEncoder(), dec = new TextDecoder();
-  const say = t => ctrl.enqueue(enc.encode(t + '\r\n'));
-  let state = 'Idle', pos = [0, 0], planner = [], pending = [], buf = '', moving = null;
-  const parse = l => { const x = /X(-?[\d.]+)/.exec(l), y = /Y(-?[\d.]+)/.exec(l); return { l, x: x ? +x[1] : null, y: y ? +y[1] : null } };
-  const admit = () => { while (pending.length && planner.length < 15) { planner.push(parse(pending.shift())); say('ok') } };
-  W.__alarmNow = () => { planner = []; pending = []; moving = null; state = 'Alarm'; W.__exec.push('<ALARM:1>'); say('ALARM:1'); };
-  setInterval(() => {
-    if (state.startsWith('Hold') || state === 'Alarm') { if (state === 'Hold:1') state = 'Hold:0'; return; }
-    if (!moving && planner.length) { const m = planner.shift(); moving = { ...m, from: pos.slice(), t: 0 }; state = 'Run'; admit(); }
-    if (moving) {
-      moving.t += 1; const k = Math.min(1, moving.t / 6);
-      const tx = moving.x ?? moving.from[0], ty = moving.y ?? moving.from[1];
-      pos = [moving.from[0] + (tx - moving.from[0]) * k, moving.from[1] + (ty - moving.from[1]) * k];
-      if (k >= 1) { W.__exec.push(moving.l); moving = null; if (!planner.length && !pending.length) state = 'Idle'; }
-    }
-  }, 10);
-  const writable = new WritableStream({
-    write(chunk) {
-      for (const ch of dec.decode(chunk)) {
-        if (ch === '?') { say(`<${state}|WPos:${pos[0].toFixed(3)},${pos[1].toFixed(3)},0.000|FS:0,0>`); continue }
-        if (ch === '!') { if (state === 'Run') state = 'Hold:1'; continue }
-        if (ch === '~') { if (state.startsWith('Hold')) state = planner.length || moving ? 'Run' : 'Idle'; continue }
-        if (ch === '\x18') {
-          const wasAlarm = state === 'Alarm'; if (state === 'Run') say('ALARM:3');
-          planner = []; pending = []; moving = null; state = wasAlarm ? 'Alarm' : 'Idle'; W.__exec.push('<RESET>');
-          setTimeout(() => say("Grbl 1.1h ['$' for help]"), 30); continue
-        }
-        buf += ch;
-        if (ch === '\n') {
-          const l = buf.trim(); buf = ''; if (!l) continue; W.__rx.push(l);
-          if (l === '$X') { if (state === 'Alarm') state = 'Idle'; say('ok'); continue }
-          if (l === '$H') { state = 'Home'; setTimeout(() => { pos = [0, 0]; state = 'Idle'; W.__exec.push('<HOMED>'); say('ok') }, 300); continue }
-          if (state === 'Alarm') { W.__exec.push('<REJECTED> ' + l); say('error:9'); continue }
-          pending.push(l); admit();
-        }
-      }
-    }
-  });
-  const port = { open: async () => { }, close: async () => { }, readable, writable, getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }) };
-  Object.defineProperty(navigator, 'serial', { value: { requestPort: async () => port } });
-}
-
-async function connectDirect(page) {
-  if (await page.locator('button:has-text("Browser USB")').count()) await page.click('button:has-text("Browser USB")');
-  await page.click('text=Connect laser');
-  await expect(page.locator('.log')).toContainText('GRBL is responding', { timeout: 10000 });
-}
-
 /** Count G1 moves whose X is one of the given values. */
 const movesAtX = (lines, xs) => lines.filter(l => new RegExp(`^G1 X(${xs.join('|')}) `).test(l)).length;
 
 module.exports = {
   ROOT, WORK, FIX, sleep, startSim, startServer, openApp, bed, field, setField, drawRect, addImage, saveGcode,
-  connectServer, connectDirect, disconnect, progressText, waitFinished, logText, fakeSerial, movesAtX,
+  connectServer, disconnect, progressText, waitFinished, logText, movesAtX,
 };
