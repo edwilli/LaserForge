@@ -92,6 +92,20 @@ class LocalOnly(unittest.TestCase):
         for path in ("/vendor/%2e%2e/laserforge_server.py", "/vendor/..%2f..%2fetc%2fpasswd", "/vendor/fonts", "/vendor/x.py"):
             self.assertEqual(call(self.url + path)[0], 404, path)
 
+    def test_app_files(self):
+        status, headers, body = call(self.url + "/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"{{VERSION}}", body, "the server fills in the version")
+        self.assertEqual(call(self.url + "/js/app.js")[0], 200)
+        self.assertEqual(call(self.url + "/style.css")[1]["Content-Type"], "text/css; charset=utf-8")
+        for path in ("/%2e%2e/laserforge_server.py", "/js/%2e%2e/%2e%2e/laserforge_server.py", "/laserforge.db",
+                     "/js", "/js/nope.js", "/api/nope"):
+            self.assertEqual(call(self.url + path)[0], 404, path)
+
+    def test_old_address_redirects(self):
+        status, headers, _ = call(self.url + "/laserforge.html")
+        self.assertEqual((status, headers["Location"]), (301, "/"))
+
     def test_post_needs_json(self):
         self.assertEqual(call(self.url + "/api/machine/stop", data=b"x=1",
                               headers={"Content-Type": "application/x-www-form-urlencoded"})[0], 415)

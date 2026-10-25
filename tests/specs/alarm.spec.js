@@ -7,7 +7,7 @@ async function design(page) {
   for (const x0 of [20, 60, 100]) await H.drawRect(page, x0, 40, x0 + 20, 20, { passes: 6, speed: 1200 });
 }
 
-test('server mode: an alarm mid-job stops the job', async ({ page }) => {
+test('an alarm mid-job stops the job', async ({ page }) => {
   const sim = await H.startSim({ slow: 0.25 });
   try {
     await H.openApp(page);
@@ -34,24 +34,4 @@ test('server mode: an alarm mid-job stops the job', async ({ page }) => {
   } finally {
     await H.disconnect(page); sim.stop();
   }
-});
-
-test('Browser USB mode: an alarm mid-job stops the job', async ({ page }) => {
-  await page.addInitScript(H.fakeSerial);
-  await H.openApp(page);
-  await H.connectDirect(page);
-  await design(page);
-  await page.click('button.primary:has-text("Start")');
-  await page.waitForFunction(() => window.__exec.filter(l => /^G1 /.test(l)).length > 6, null, { timeout: 20000 });
-  await page.evaluate(() => window.__alarmNow());
-  await expect(page.locator('.log')).toContainText('ALARM:1', { timeout: 5000 });
-  await expect(page.locator('.log')).toContainText('The job was stopped');
-  await page.waitForTimeout(1000);
-  const ex = await page.evaluate(() => window.__exec.slice()), at = ex.indexOf('<ALARM:1>');
-  expect(ex.slice(at + 1).filter(l => l.startsWith('<REJECTED>')), 'no G-code was sent after the alarm').toEqual([]);
-  expect(await H.progressText(page)).not.toMatch(/^Finished/);
-  await expect(page.locator('button.primary:has-text("Start")')).toBeDisabled();
-  await page.click('button:text-is("Home")');
-  await expect(page.locator('button.primary:has-text("Start")')).toBeEnabled({ timeout: 5000 });
-  expect(page.errors).toEqual([]);
 });

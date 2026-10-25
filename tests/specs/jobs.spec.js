@@ -4,28 +4,31 @@ const path = require('path');
 const { test, expect } = require('@playwright/test');
 const H = require('../helpers');
 
-test('Browser USB mode: Next shape skips the rest of the current shape', async ({ page }) => {
-  await page.addInitScript(H.fakeSerial);
-  await H.openApp(page);
-  await H.connectDirect(page);
-  for (const x0 of [20, 60, 100]) await H.drawRect(page, x0, 40, x0 + 20, 20, { passes: 3 });
-  await page.click('button.primary:has-text("Start")');
-  // wait until rectangle 2 has done pass 1 and is part-way through pass 2
-  await page.waitForFunction(() => window.__exec.filter(l => /^G1 X(60|80) /.test(l)).length >= 6, null, { timeout: 20000 });
-  await page.click('button:has-text("Next shape")');
-  await H.waitFinished(page, 30000);
-  await page.waitForTimeout(500);
-  const ex = await page.evaluate(() => window.__exec.slice()), r = ex.indexOf('<RESET>');
-  const after = ex.slice(r + 1);
-  expect(r).toBeGreaterThan(0);
-  expect(H.movesAtX(after, ['20', '40']), 'rectangle 1 is not cut again').toBe(0);
-  expect(H.movesAtX(after, ['60', '80']), 'rest of rectangle 2 skipped').toBe(0);
-  expect(H.movesAtX(after, ['100', '120']), 'rectangle 3 cut in full').toBe(12);
-  expect(await H.logText(page)).toMatch(/Skipped Rectangle 2/);
-  expect(page.errors).toEqual([]);
+test('Next shape skips the rest of the current shape and its later passes', async ({ page }) => {
+  const sim = await H.startSim({ slow: 0.1 });
+  try {
+    await H.openApp(page);
+    await H.connectServer(page, sim);
+    for (const x0 of [20, 60, 100]) await H.drawRect(page, x0, 40, x0 + 20, 20, { passes: 3 });
+    // start, then wait until rectangle 2 is part-way through its second pass
+    await page.click('button.primary:has-text("Start")');
+    await expect.poll(() => H.movesAtX(sim.exec(), ['60', '80']), { timeout: 60000, intervals: [20] }).toBeGreaterThanOrEqual(6);
+    await page.click('button:has-text("Next shape")');
+    await H.waitFinished(page, 30000);
+    const ex = sim.exec(), r = ex.lastIndexOf('<RESET>'), before = ex.slice(0, r), after = ex.slice(r + 1);
+    expect(r).toBeGreaterThan(0);
+    expect(H.movesAtX(before, ['60', '80']), 'rectangle 2 was part-way through when skipped').toBeLessThan(12);
+    expect(H.movesAtX(after, ['20', '40']), 'rectangle 1 is not cut again').toBe(0);
+    expect(H.movesAtX(after, ['60', '80']), 'rest of rectangle 2 skipped').toBe(0);
+    expect(H.movesAtX(before, ['100', '120']) + H.movesAtX(after, ['100', '120']), 'rectangle 3 cut in full').toBe(12);
+    expect(await H.logText(page)).toMatch(/Skipped Rectangle 2/);
+    expect(page.errors).toEqual([]);
+  } finally {
+    await H.disconnect(page); sim.stop();
+  }
 });
 
-test('server mode: the job keeps running when the browser closes, and the new page can skip', async ({ page, context }) => {
+test('the job keeps running when the browser closes, and the new page can skip', async ({ page, context }) => {
   const sim = await H.startSim({ slow: 0.15 });
   let pg = page;
   try {

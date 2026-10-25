@@ -1,0 +1,623 @@
+/* LaserForge: The main App component, and starting the page.
+   Loaded as a plain script by index.html (in order); top-level names are shared between the files. */
+/* ---------------- App ---------------- */
+function App(){
+  const [settings,setSettingsRaw]=useServerSetting('machine','laserforge.settings',{...DEFAULTS},(v,cur)=>({...cur,...v}));
+  const setSettings=p=>setSettingsRaw(s=>({...s,...p}));
+  const [objects,setObjectsRaw]=useState([]); const [selId,setSelId]=useState(null);
+  // Undo history: every change to the layers goes through setObjects(fn,key). Changes with the same key
+  // within a moment (dragging, typing in a field) merge into one step; key 'nohist' changes skip history.
+  const hist=useRef({past:[],future:[],lastKey:null,lastAt:0});
+  const setObjects=(fn,key=null)=>setObjectsRaw(prev=>{
+    const next=typeof fn==='function'?fn(prev):fn; if(next===prev) return prev;
+    if(key!=='nohist'){ const h=hist.current,now=Date.now();
+      if(!(key&&key===h.lastKey&&now-h.lastAt<1500)){ h.past.push(prev); if(h.past.length>200) h.past.shift(); }
+      h.future=[]; h.lastKey=key; h.lastAt=now; }
+    return next; });
+  const undo=()=>setObjectsRaw(prev=>{const h=hist.current; if(!h.past.length) return prev; h.future.push(prev); h.lastKey=null; return h.past.pop()});
+  const redo=()=>setObjectsRaw(prev=>{const h=hist.current; if(!h.future.length) return prev; h.past.push(prev); h.lastKey=null; return h.future.pop()});
+  useEffect(()=>{ if(selId&&!objects.some(o=>o.id===selId)) setSelId(null) },[objects]);
+  const [connected,setConnected]=useState(false); const [status,setStatus]=useState(null);
+  const [log,setLog]=useState([]); const [job,setJob]=useState(null); const [cmd,setCmd]=useState('');
+  const [estimate,setEstimate]=useState(null);
+  const [presets,setPresets]=useState([]);
+  const logRef=useRef(); const fileRef=useRef();
+  useEffect(()=>{store.init().then(setPresets).catch(e=>addLog('Could not load the material library: '+e.message,'er'))},[]);
+  const grbl=useMemo(()=>{ const h={
+      log:(text,cls='')=>setLog(l=>[...l.slice(-300),{text,cls,id:Math.random()}]),
+      status:st=>setStatus(st),
+      closed:()=>{setConnected(false);setStatus(null)},
+      machine:m=>setMachineInfo(o=>o&&o.parking===m.parking&&o.homed===m.homed&&o.version===m.version&&JSON.stringify(o.saved)===JSON.stringify(m.saved)?o:m),
+      opened:m=>{ setConnected(true); if(m?.job&&!m.job.done&&!m.job.aborted) h.log('A job is running on the server. Reattached to it.','sy'); } };
+    return new ServerGrbl(h); },[]);
+  // The LaserForge server drives the laser (it needs pyserial), so jobs survive browser crashes.
+  const [srv,setSrv]=useState(null); const [ports,setPorts]=useState([]); const [machineInfo,setMachineInfo]=useState({saved:null,homed:false,parking:false});
+  useEffect(()=>{ if(!/^https?:$/.test(location.protocol)) return;
+    fetch('/api/machine',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(m=>{ if(m) setSrv({available:!!m.available}) }).catch(()=>{}); },[]);
+  useEffect(()=>{ grbl.startPolling(); return()=>grbl.stopPolling(); },[]);
+  const refreshPorts=()=>fetch('/api/machine/ports',{cache:'no-store'}).then(r=>r.json()).then(d=>{ setPorts(d.ports||[]);
+      if(!settings.serverPort){ const p=(d.ports||[]).find(x=>x.likely)||(d.ports||[])[0]; if(p) setSettings({serverPort:p.device}); } }).catch(()=>{});
+  useEffect(()=>{ refreshPorts(); },[]);
+  useEffect(()=>{if(logRef.current) logRef.current.scrollTop=1e9},[log]);
+  useEffect(()=>{const t=setInterval(()=>{if(grbl.job) setJob({...grbl.job,paused:grbl.paused})},250);return()=>clearInterval(t)},[]);
+  useEffect(()=>{setEstimate(null)},[objects,settings]);
+  const addLog=(t,c)=>setLog(l=>[...l.slice(-300),{text:t,cls:c,id:Math.random()}]);
+
+  const sel=objects.find(o=>o.id===selId);
+  const burnable=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden);
+  const [tool,setTool]=useState('select');
+  const [fonts,setFonts]=useState(FONTS.map(f=>({key:f.key,name:f.name})));
+  const lastFont=useRef('roboto'); const textJobs=useRef({}); const [focusText,setFocusText]=useState(null);
+  const fontFileRef=useRef(); const textRef=useRef();
+  useEffect(()=>{ if(!focusText) return; const t=setTimeout(()=>{ if(textRef.current){textRef.current.focus();textRef.current.select()} setFocusText(null) },0); return()=>clearTimeout(t) },[focusText]);
+  const update=(id,p,key=`upd:${id}:${Object.keys(p).sort().join()}`)=>setObjects(os=>os.map(o=>o.id===id?{...o,...p}:o),key);
+  const resize=(o,scale)=>update(o.id,{scale,...(settings.origin==='bottom-left'?{y:o.y+o.h0*o.scale-o.h0*scale}:{})});
+  const remove=id=>{setObjects(os=>os.filter(o=>o.id!==id)); setSelId(null)};
+  useEffect(()=>{const k=e=>{ if(isTyping()) return;
+      if((e.key==='Delete'||e.key==='Backspace')&&selId){e.preventDefault();remove(selId);return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault(); e.shiftKey?redo():undo(); return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault(); redo(); return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selId){e.preventDefault();duplicate(selId);return}
+      if(e.ctrlKey||e.metaKey||e.altKey) return;
+      const t=TOOLS.find(t=>t.key===e.key.toLowerCase()); if(t) setTool(t.id); };
+    window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)});
+
+  // ---- drawing & text ----
+  const VEC={mode:'line',speed:300,power:100,passes:1,interval:0.1};
+  const nameFor=base=>`${base} ${objects.filter(o=>o.name.startsWith(base+' ')).length+1}`;
+  const addObject=o=>{setObjects(os=>[...os,o]); setSelId(o.id)};
+  const regenText=next=>{
+    const tok=(textJobs.current[next.id]||0)+1; textJobs.current[next.id]=tok;
+    loadFont(next.font).then(font=>{ if(textJobs.current[next.id]!==tok) return;
+        const g=textGeom(font,next), same=x=>x.text===next.text&&x.font===next.font&&x.fontSize===next.fontSize&&x.align===next.align&&x.lineHeight===next.lineHeight;
+        setObjects(os=>os.map(x=>x.id===next.id&&same(x)?{...x,...g,name:textName(next.text)}:x),'nohist'); })
+      .catch(e=>{ if(textJobs.current[next.id]===tok) addLog(e.message,'er') }); };
+  // Curve control points (edits arrive in bed mm): move one, insert one, or remove one.
+  const editCurve=(o0,op,key=null)=>{ const o=objects.find(x=>x.id===o0.id)||o0, T=layerXf(o); let c=o.ctrl.map(([x,y])=>T.f(x,y));
+    if(op.move!=null) c[op.move]=op.to; else if(op.insert!=null) c.splice(op.insert,0,op.at);
+    else if(op.remove!=null){ if(c.length<=(o.closed?3:2)){ addLog('A curve needs at least '+(o.closed?3:2)+' points.','er'); return; } c.splice(op.remove,1); }
+    const n=curveLayer(o,c,o.closed); if(o.tabs?.length) n.tabs=[];
+    setObjects(os=>os.map(x=>x.id===o.id?n:x),key); };
+  const setClip=(img,clipId)=>{ const id=clipId===''?null:+clipId;
+    setObjects(os=>{ const old=img.clipId; let next=os.map(x=>x.id===img.id?{...x,clipId:id}:x);
+      if(id!=null) next=next.map(x=>x.id===id&&x.maskOnly==null?{...x,maskOnly:true}:x);
+      if(old!=null&&old!==id&&!next.some(x=>x.clipId===old)) next=next.map(x=>x.id===old?{...x,maskOnly:undefined}:x);
+      return next; });
+    if(id!=null) addLog(`${img.name} is now clipped to ${objects.find(x=>x.id===id)?.name}`,'sy'); };
+
+  // Grab handles: {rot} or {w,h,cx,cy} computed from the layer as it was when the drag started (o0).
+  const transformLayer=(o0,t,key)=>{
+    if(t.rot!=null){ update(o0.id,{rot:t.rot},key); return; }
+    const cx=t.cx,cy=t.cy;
+    if(o0.kind==='rect'||o0.kind==='ellipse'){ const g=shapeGeom(o0.kind,t.w,t.h,o0.radius); update(o0.id,{shapeW:t.w,shapeH:t.h,...g,x:cx-t.w/2,y:cy-t.h/2},key); return; }
+    if(o0.kind==='text'){ const f=t.w/(o0.w0*o0.scale), fs=+(o0.fontSize*f).toFixed(2);
+      editText(o0,{fontSize:fs,x:cx-o0.w0*f/2,y:cy-o0.h0*f/2},key); return; }
+    const sc=t.w/o0.w0; update(o0.id,{scale:sc,x:cx-t.w/2,y:cy-o0.h0*sc/2},key); };
+  const editText=(o,patch,key)=>{ if(o.tabs?.length){ patch={...patch,tabs:[]}; addLog(`Tabs on ${o.name} were cleared because the text changed.`,'sy'); }
+    const next={...o,...patch}; update(o.id,patch,key); if(patch.font) lastFont.current=patch.font; regenText(next); };
+  const editShape=(o,patch)=>{ const next={...o,...patch}, g=shapeGeom(next.kind,next.shapeW,next.shapeH,next.radius);
+    update(o.id,{...patch,...g,...(settings.origin==='bottom-left'?{y:o.y+o.h0-g.h0}:{})}); };
+  const createShape=(kind,d)=>{ const id=nextId++;
+    if(kind==='rect'||kind==='ellipse'){
+      addObject({id,type:'vector',kind,name:nameFor(kind==='rect'?'Rectangle':'Ellipse'),x:d.x,y:d.y,shapeW:d.w,shapeH:d.h,radius:0,...VEC,...shapeGeom(kind,d.w,d.h,0)});
+    } else if(kind==='curve'){
+      addObject(curveLayer({id,name:nameFor(d.closed?'Outline':'Curve'),...VEC},d.pts,d.closed));
+    } else if(kind==='poly'){
+      const n=normalizePaths([{pts:d.pts,closed:d.closed}]);
+      addObject({id,type:'vector',kind:'path',name:nameFor(d.sketch?'Sketch':d.closed?'Shape':'Line'),x:n.minX,y:n.minY,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC});
+    } else if(kind==='text'){
+      const o={id,type:'vector',kind:'text',name:'Text',text:'Text',font:lastFont.current,fontSize:10,lineHeight:1.2,align:'left',
+        x:d.x,y:d.y,paths:[],w0:6,h0:10,scale:1,...VEC,mode:'fill',speed:3000,power:40};
+      addObject(o); regenText(o); setTool('select'); setFocusText(id);
+    } };
+  const toggleTab=hit=>{
+    if(!hit){ addLog('Tabs go on cut lines. Switch the layer to Line (cut / score) first.','er'); return; }
+    const o=objects.find(x=>x.id===hit.o.id); if(!o) return;
+    const w=(o.tabWidth??1)/o.scale, tabs=o.tabs||[], p=o.paths[hit.idx];
+    const near=tabs.findIndex(t=>{ if(t.p!==hit.idx) return false; let d=Math.abs(t.f-hit.f)*hit.L; if(p.closed) d=Math.min(d,hit.L-d); return d<=Math.max(w,3/o.scale); });
+    const next=near>=0?tabs.filter((_,i)=>i!==near):[...tabs,{p:hit.idx,f:+hit.f.toFixed(5)}];
+    update(o.id,{tabs:next,tabWidth:o.tabWidth??1,cutTabsAtEnd:o.cutTabsAtEnd??true}); setSelId(o.id);
+    addLog(near>=0?`Removed a tab from ${o.name}`:`Added a tab to ${o.name} (${next.length} total)`,'sy'); };
+  const duplicate=id=>{ const o=objects.find(x=>x.id===id); if(!o) return;
+    const c={...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}; addObject(c); addLog(`Duplicated ${o.name}`,'sy'); };
+  const loadFontFile=async file=>{ try{ const f=await addFontFile(file);
+      setFonts(fs=>fs.some(x=>x.key===f.key)?fs:[...fs,f]); if(sel?.kind==='text') editText(sel,{font:f.key}); addLog(`Loaded font ${f.name}`,'sy'); }
+    catch(e){ fail(e) } };
+
+  // ---- material library ----
+  const [libOpen,setLibOpenRaw]=useState(()=>loadJSON('laserforge.libOpen',true));
+  const setLibOpen=v=>{setLibOpenRaw(v);saveJSON('laserforge.libOpen',v)};
+  const [expanded,setExpanded]=useState(()=>new Set(loadJSON('laserforge.libExpanded',[])));
+  const toggleExpanded=k=>setExpanded(s=>{const n=new Set(s); n.has(k)?n.delete(k):n.add(k); saveJSON('laserforge.libExpanded',[...n]); return n});
+  const [picked,setPicked]=useState(null); const [form,setForm]=useState(null);
+  const replaceIn=(list,saved)=>list.filter(x=>x.id!==saved.id&&keyOf(x)!==keyOf(saved)).concat(saved);
+  const reveal=p=>{setPicked(p.id); setExpanded(s=>s.has(p.material.toLowerCase())?s:new Set(s).add(p.material.toLowerCase()))};
+  useEffect(()=>{const p=sel&&presets.find(x=>x.id===sel.presetId); if(p) reveal(p)},[selId]);
+  const fail=e=>{addLog(e.message,'er');alert(e.message)};
+
+  const assignPreset=p=>{ if(!fitsLayer(p,sel)) return;
+    update(sel.id,{...(p.op!=='image'?{mode:p.op}:{}),...pick(p,PRESET_FIELDS[p.op]),presetId:p.id,presetLabel:presetLabel(p)});
+    reveal(p); addLog(`Assigned ${presetLabel(p)} to ${sel.name}`,'sy'); };
+  const saveForm=async()=>{
+    const f=form; if(!f||!f.material.trim()) return;
+    const meta={material:f.material.trim(),thickness:Math.max(0,Number(f.thickness)||0),title:f.title.trim()||OP_LABEL[f.op],notes:f.notes.trim()};
+    try{
+      if(f.mode==='new'){
+        if(!sel) return;
+        const p={...meta,op:opOf(sel),...pick(sel,PRESET_FIELDS[opOf(sel)])};
+        const existing=presets.find(x=>keyOf(x)===keyOf(p));
+        if(existing&&!confirm(`"${presetLabel(existing)}" already exists. Replace it with this layer's settings?\n\nOld: ${describePreset(existing)}\nNew: ${describePreset(p)}`)) return;
+        const saved=await store.upsert(p,presets);
+        setPresets(ps=>replaceIn(ps,saved)); update(sel.id,{presetId:saved.id,presetLabel:presetLabel(saved)});
+        addLog(`Saved preset ${presetLabel(saved)}`,'sy'); reveal(saved);
+      } else {
+        const old=presets.find(x=>x.id===f.id); if(!old) return setForm(null);
+        const saved=await store.update(old.id,{...old,...meta},presets);
+        setPresets(ps=>ps.map(x=>x.id===saved.id?saved:x));
+        setObjects(os=>os.map(o=>o.presetId===saved.id?{...o,presetLabel:presetLabel(saved)}:o),'nohist');
+        addLog(`Renamed to ${presetLabel(saved)}`,'sy'); reveal(saved);
+      }
+      setForm(null);
+    }catch(e){fail(e)} };
+  const updateFromLayer=async p=>{ if(!fitsLayer(p,sel)) return;
+    const op=opOf(sel), next={...p,op,...pick(sel,PRESET_FIELDS[op])};
+    if(!confirm(`Replace the settings in "${presetLabel(p)}" with ${sel.name}'s?\n\nOld: ${OP_LABEL[p.op]} · ${describePreset(p)}\nNew: ${OP_LABEL[op]} · ${describePreset(next)}`)) return;
+    try{ const saved=await store.update(p.id,next,presets);
+      setPresets(ps=>ps.map(x=>x.id===saved.id?saved:x)); update(sel.id,{presetId:saved.id,presetLabel:presetLabel(saved)});
+      addLog(`Updated ${presetLabel(saved)} from ${sel.name}`,'sy'); }catch(e){fail(e)} };
+  const deletePreset=async p=>{
+    if(!confirm(`Delete "${presetLabel(p)}"?`)) return;
+    try{ await store.remove(p.id,presets); setPresets(ps=>ps.filter(x=>x.id!==p.id)); if(picked===p.id) setPicked(null); }catch(e){fail(e)} };
+  const exportPresets=()=>{
+    const data={app:'LaserForge',version:2,exported:new Date().toISOString(),presets:presets.map(({id,...rest})=>rest)};
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    a.download='laserforge-materials.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); };
+  const importPresets=async file=>{
+    try{ const data=JSON.parse(await file.text()); const arr=Array.isArray(data)?data:data?.presets;
+      if(!Array.isArray(arr)) throw new Error('That file has no presets in it.');
+      let list=presets,n=0,skipped=0;
+      for(const raw of arr){ const p=cleanPreset(raw); if(!p){skipped++;continue}
+        const saved=await store.upsert(p,list); list=replaceIn(list,saved); n++; }
+      setPresets(list); addLog(`Imported ${n} preset${n===1?'':'s'}${skipped?` (${skipped} skipped as invalid)`:''}`,'sy'); }
+    catch(e){ addLog('Import failed: '+e.message,'er'); alert('Import failed: '+e.message); } };
+
+  const importFile=async file=>{
+    try{
+      const id=nextId++, name=file.name.replace(/\.[^.]+$/,'');
+      let o;
+      if(/svg/i.test(file.type)||/\.svg$/i.test(file.name)){
+        const r=parseSVG(await file.text());
+        o={id,type:'vector',name,...r,scale:1,x:10,y:10,mode:'line',speed:300,power:100,passes:1,interval:0.1};
+      } else if(file.type.startsWith('image/')){
+        const src=await new Promise((res,rej)=>{const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>rej(new Error('Could not read that image')); fr.readAsDataURL(file)});
+        const img=new Image();
+        await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej(new Error('Could not read that image'));img.src=src});
+        o={id,type:'image',name,img,src,w0:100,h0:100*img.naturalHeight/img.naturalWidth,scale:1,x:10,y:10,
+           speed:3000,power:40,minPower:0,passes:1,lpmm:10,dither:'floyd',invert:false,brightness:0,contrast:0};
+      } else throw new Error('Unsupported file type: '+file.name);
+      const fit=Math.min(1,(settings.bedW*0.9)/o.w0,(settings.bedH*0.9)/o.h0); o.scale=fit;
+      if(settings.origin==='bottom-left') o.y=settings.bedH-10-o.h0*fit;
+      setObjects(os=>[...os,o]); setSelId(id); addLog(`Imported ${file.name} (${f3(o.w0*fit)} × ${f3(o.h0*fit)} mm)`,'sy');
+    }catch(e){addLog(e.message,'er');alert(e.message)}
+  };
+  const onDrop=e=>{e.preventDefault();for(const f of e.dataTransfer.files) importFile(f)};
+
+  const connect=async()=>{
+    const port=(settings.serverPort||'').trim(); if(!port){ addLog('Choose the laser’s port first (the one that says USB-SERIAL or CH340).','er'); return; }
+    try{ await grbl.connect(port,settings.baud); setConnected(true); } catch(e){ addLog(e.message,'er'); } };
+  const send=t=>{if(!t.trim())return;addLog('> '+t,'tx');grbl.send(t.trim())};
+  const jog=(dx,dy)=>{const up=settings.origin==='bottom-left'?1:-1; send(`$J=G91 G21 X${f3(dx*settings.jogStep)} Y${f3(dy*settings.jogStep*up)} F${settings.jogSpeed}`)};
+
+  const build=()=>{try{const r=generateGcode(objects,settings);setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
+  const saveGcode=()=>{const r=build(); if(!r) return;
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.gcode],{type:'text/plain'}));
+    a.download=(objects[0]?.name||'job')+'.gcode'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+  // ---- measure tool ----
+  const [measure,setMeasure]=useState(null);
+  const [realLen,setRealLen]=useState(''); const [realUnit,setRealUnit]=useState('in');
+  const mLen=measure?Math.hypot(measure.b[0]-measure.a[0],measure.b[1]-measure.a[1]):0;
+  const mAng=measure?Math.atan2(measure.b[1]-measure.a[1],measure.b[0]-measure.a[0]):0;
+  const mTarget=sel||[...objects].reverse().find(o=>o.reference)||null;
+  const scalable=o=>o&&!['text','rect','ellipse'].includes(o.kind);
+  const realMM=(parseFloat(realLen)||0)*(realUnit==='in'?25.4:1);
+  const aboutPoint=(o,P,f,delta)=>{ const T=layerXf(o),c=Math.cos(delta),sn=Math.sin(delta),dx=T.cx-P[0],dy=T.cy-P[1];
+    const ncx=P[0]+f*(dx*c-dy*sn),ncy=P[1]+f*(dx*sn+dy*c),sc=o.scale*f;
+    return {scale:sc,rot:normDeg((o.rot||0)+delta*180/Math.PI),x:ncx-o.w0*sc/2,y:ncy-o.h0*sc/2}; };
+  const scaleToMeasure=()=>{ const o=mTarget; if(!o||!scalable(o)||!(realMM>0)||!(mLen>0)) return; const f=realMM/mLen;
+    update(o.id,aboutPoint(o,measure.a,f,0),null);
+    setMeasure({a:measure.a,b:[measure.a[0]+(measure.b[0]-measure.a[0])*f,measure.a[1]+(measure.b[1]-measure.a[1])*f]});
+    addLog(`Scaled ${o.name} ×${f.toFixed(4)} so the measured line is ${realLen} ${realUnit}`,'sy'); };
+  const levelToMeasure=()=>{ const o=mTarget; if(!o||!(mLen>0)) return;
+    const target=Math.round(mAng/(Math.PI/2))*(Math.PI/2), d=target-mAng, c=Math.cos(d), sn=Math.sin(d), v=[measure.b[0]-measure.a[0],measure.b[1]-measure.a[1]];
+    update(o.id,aboutPoint(o,measure.a,1,d),null);
+    setMeasure({a:measure.a,b:[measure.a[0]+v[0]*c-v[1]*sn,measure.a[1]+v[0]*sn+v[1]*c]});
+    addLog(`Rotated ${o.name} ${Math.abs(d*180/Math.PI).toFixed(2)}° so the measured line is ${Math.abs(target)%Math.PI<1e-9?'level':'vertical'}`,'sy'); };
+  const visAng=-mAng*180/Math.PI; // shown counter-clockwise positive, like a protractor on the bed
+  const measureCard=measure&&mLen>0?html`<div className="mcard" onPointerDown=${e=>e.stopPropagation()}>
+    <div className="mhead"><b>Measure</b><span className="mono">${mLen.toFixed(2)} mm · ${(mLen/25.4).toFixed(3)} in · ${normDeg(visAng).toFixed(1)}°</span>
+      <button className="mx" title="Clear measurement" onClick=${()=>setMeasure(null)}>×</button></div>
+    <div className="mrow"><span className="meta">Real length</span>
+      <input type="number" step="0.01" min="0" placeholder=${realUnit==='in'?'e.g. 9':'e.g. 228.6'} value=${realLen} onChange=${e=>setRealLen(e.target.value)}/>
+      <select value=${realUnit} onChange=${e=>setRealUnit(e.target.value)}><option value="in">in</option><option value="mm">mm</option></select></div>
+    <div className="row">
+      <button className="primary grow" disabled=${!scalable(mTarget)||!(realMM>0)} title=${!mTarget?'Select the layer to scale':!scalable(mTarget)?'Text, rectangles and ellipses are sized with their own fields':''}
+        onClick=${scaleToMeasure}>Scale ${mTarget?`“${mTarget.name}”`:'layer'} to match</button>
+      <button disabled=${!mTarget} title="Rotate the layer so this line is level (or plumb)" onClick=${levelToMeasure}>Level</button>
+    </div>
+    ${realMM>0?html`<div className="meta">Scale factor ×${(realMM/mLen).toFixed(4)} (${((realMM/mLen-1)*100).toFixed(2)}%)</div>`:null}
+  </div>`:null;
+
+  // ---- two-point alignment ----
+  const [align,setAlign]=useServerSetting('align','laserforge.align',{a:null,b:null,ma:null,mb:null},(v,cur)=>({...cur,...v}));
+  const [scaleRef,setScaleRef]=useState(true); const [alignUndo,setAlignUndo]=useState(null);
+  const alignC=alignCalc(align,settings);
+  const toDesign=m=>m&&[m[0],settings.origin==='bottom-left'?settings.bedH-m[1]:m[1]];
+  const alignMarks=(align.a||align.b||align.ma||align.mb)?{a:align.a,b:align.b,ma:toDesign(align.ma),mb:toDesign(align.mb)}:null;
+  const pickAlign=(k,p)=>{ setAlign({...align,[k]:p}); setTool('select'); addLog(`Design point ${k.toUpperCase()} set`,'sy'); };
+  const goToDesign=p=>{ const y=settings.origin==='bottom-left'?settings.bedH-p[1]:p[1]; send(`G90 G0 X${f3(p[0])} Y${f3(y)}`); };
+  const applyAlign=()=>{ const c=alignC; if(!c||c.error) return;
+    const hasRef=objects.some(o=>o.reference);
+    setAlignUndo({objects:objects.map(o=>({id:o.id,x:o.x,y:o.y,rot:o.rot||0,scale:o.scale})),align});
+    const cs=Math.cos(c.theta),sn=Math.sin(c.theta);
+    setObjects(os=>os.map(o=>{ const T=layerXf(o),k=o.reference&&scaleRef&&c.full?c.ratio:1,dx=T.cx-c.A[0],dy=T.cy-c.A[1];
+      const ncx=c.A2[0]+k*(dx*cs-dy*sn),ncy=c.A2[1]+k*(dx*sn+dy*cs),sc=o.scale*k;
+      return {...o,scale:sc,rot:normDeg((o.rot||0)+c.theta*180/Math.PI),x:ncx-o.w0*sc/2,y:ncy-o.h0*sc/2}; }));
+    // the design points now sit on the material points
+    const B=c.full?(hasRef&&scaleRef?c.B2:[c.A2[0]+(c.B[0]-c.A[0])*cs-(c.B[1]-c.A[1])*sn,c.A2[1]+(c.B[0]-c.A[0])*sn+(c.B[1]-c.A[1])*cs]):align.b&&[align.b[0]+c.A2[0]-c.A[0],align.b[1]+c.A2[1]-c.A[1]];
+    setAlign({...align,a:c.A2,b:B?[+B[0].toFixed(3),+B[1].toFixed(3)]:null});
+    addLog(`Aligned: rotated ${Math.abs(c.theta*180/Math.PI).toFixed(2)}° ${c.theta<0?'counter-clockwise':'clockwise'}, moved ${c.move.toFixed(2)} mm${c.full&&hasRef&&scaleRef&&Math.abs(c.ratio-1)>1e-4?`, reference scaled ×${c.ratio.toFixed(4)}`:''}`,'sy'); };
+  const undoAlign=()=>{ if(!alignUndo) return; const m=new Map(alignUndo.objects.map(o=>[o.id,o]));
+    setObjects(os=>os.map(o=>m.has(o.id)?{...o,...m.get(o.id)}:o)); setAlign(alignUndo.align); setAlignUndo(null); addLog('Alignment undone','sy'); };
+  const flashAlign=()=>runSpots([align.ma,align.mb].filter(Boolean).map(([x,y])=>({x,y})));
+
+  // ---- projects (.laserforge files: layers, embedded images, custom fonts, spots, alignment) ----
+  const fileHandle=useRef(null), projInput=useRef(); const [projName,setProjName]=useState('Untitled');
+  const savedRef=useRef(null); if(savedRef.current===null) savedRef.current=objects;
+  const [,setSavedTick]=useState(0); const dirty=objects!==savedRef.current&&!(objects.length===0&&savedRef.current.length===0);
+  const PICK={types:[{description:'LaserForge project',accept:{'application/json':['.laserforge']}}]};
+  const serialize=()=>{ const images={},keys=new Map(); let n=0;
+    const objs=objects.map(o=>{ const {img,src,...rest}=o; if(o.type==='image'){ let k=keys.get(src); if(!k){k='img'+(++n); keys.set(src,k); images[k]=src;} rest.image=k; } return rest; });
+    const fonts={}; for(const o of objects) if(o.kind==='text'&&fontData.has(o.font)) fonts[o.font]=fontData.get(o.font);
+    return JSON.stringify({app:'LaserForge',kind:'project',version:1,appVersion:APP_VERSION,saved:new Date().toISOString(),objects:objs,images,fonts,spots,align}); };
+  const markSaved=(name)=>{ savedRef.current=objects; if(name) setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1); };
+  const saveProject=async(as=false)=>{
+    try{ const text=serialize();
+      if(window.showSaveFilePicker){
+        let h=fileHandle.current;
+        if(as||!h){ h=await window.showSaveFilePicker({suggestedName:`${projName}.laserforge`,...PICK}); fileHandle.current=h; }
+        const w=await h.createWritable(); await w.write(text); await w.close(); markSaved(h.name);
+      } else {
+        const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:'application/json'})); a.download=`${projName}.laserforge`; a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),2000); markSaved();
+      }
+      addLog(`Saved ${projName==='Untitled'&&fileHandle.current?fileHandle.current.name:projName+'.laserforge'} (${(text.length/1048576).toFixed(1)} MB)`,'sy');
+    }catch(e){ if(e.name!=='AbortError') fail(new Error('Could not save: '+e.message)); } };
+  const loadProject=async(text,name)=>{
+    let d; try{d=JSON.parse(text)}catch(e){throw new Error('That file is not a LaserForge project.')}
+    if(d?.app!=='LaserForge'||d.kind!=='project'||!Array.isArray(d.objects)) throw new Error('That file is not a LaserForge project.');
+    for(const [k,b64] of Object.entries(d.fonts||{})){ try{ const font=opentype.parse(b64ToBuf(b64)); fontCache.set(k,Promise.resolve(font)); fontData.set(k,b64);
+        setFonts(fs=>fs.some(x=>x.key===k)?fs:[...fs,{key:k,name:k.replace(/^file:/,'')}]); }catch(e){ addLog(`A font in the project could not be loaded (${k}); its text keeps its shape but can't be retyped.`,'er'); } }
+    const imgs={}; await Promise.all(Object.entries(d.images||{}).map(([k,src])=>new Promise((res,rej)=>{const im=new Image(); im.onload=()=>{imgs[k]=im;res()}; im.onerror=()=>rej(new Error('An image in the project could not be read.')); im.src=src;})));
+    const objs=d.objects.map(o=>o.type==='image'?{...o,img:imgs[o.image],src:d.images[o.image]}:o).filter(o=>o.type!=='image'||o.img);
+    rasterCache.clear(); nextId=Math.max(0,...objs.map(o=>+o.id||0))+1;
+    hist.current={past:[],future:[],lastKey:null,lastAt:0};
+    setObjectsRaw(objs); savedRef.current=objs; setSelId(null);
+    if(Array.isArray(d.spots)) setSpots(d.spots); if(d.align) setAlign({a:null,b:null,ma:null,mb:null,...d.align});
+    setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1);
+    addLog(`Opened ${name}: ${objs.length} layer${objs.length===1?'':'s'}`,'sy'); };
+  const confirmDiscard=()=>!dirty||confirm('You have unsaved changes. Discard them?');
+  const openProject=async()=>{ if(!confirmDiscard()) return;
+    if(window.showOpenFilePicker){ try{ const [h]=await window.showOpenFilePicker(PICK); const f=await h.getFile(); await loadProject(await f.text(),f.name); fileHandle.current=h; }
+      catch(e){ if(e.name!=='AbortError') fail(e); } }
+    else projInput.current.click(); };
+  const newProject=()=>{ if(!confirmDiscard()) return; hist.current={past:[],future:[],lastKey:null,lastAt:0}; const empty=[]; setObjectsRaw(empty); savedRef.current=empty;
+    setSelId(null); fileHandle.current=null; setProjName('Untitled'); rasterCache.clear(); setSavedTick(t=>t+1); };
+  useEffect(()=>{ const h=e=>{ if(dirty){ e.preventDefault(); e.returnValue=''; } }; window.addEventListener('beforeunload',h); return()=>window.removeEventListener('beforeunload',h); });
+  useEffect(()=>{ const h=e=>{ if(!(e.ctrlKey||e.metaKey)) return; const k=e.key.toLowerCase();
+      if(k==='s'){ e.preventDefault(); saveProject(e.shiftKey); } else if(k==='o'){ e.preventDefault(); openProject(); } };
+    window.addEventListener('keydown',h); return()=>window.removeEventListener('keydown',h); });
+
+  const [spots,setSpots]=useServerSetting('spots','laserforge.spots',[],v=>Array.isArray(v)?v.filter(p=>isFinite(p?.x)&&isFinite(p?.y)):[]);
+  const MYm=yd=>settings.origin==='bottom-left'?settings.bedH-yd:yd; // design y -> machine Y
+  const r1=v=>Math.round(v*10)/10;
+  const cornersOf=([x0,y0,x1,y1])=>[[x0,y1],[x1,y1],[x1,y0],[x0,y0]].map(([x,y])=>({x:r1(x),y:r1(MYm(y))}));
+  const spotsJob=()=>{const b=jobBounds(burnable,objects); if(b){setSpots(cornersOf(b)); addLog('Spots set to the 4 job corners','sy')}};
+  const spotsLayer=()=>{ if(!sel) return; const T=layerXf(sel);
+    setSpots([...layerCorners(sel).map(([x,y])=>({x:r1(x),y:r1(MYm(y))})),{x:r1(T.cx),y:r1(MYm(T.cy))}]); addLog(`Spots set to ${sel.name}'s corners and center`,'sy'); };
+  const spotsHead=()=>{ if(head) setSpots([...spots,{x:r1(head[0]),y:r1(head[1])}]) };
+  const spotWarned=useRef(false);
+  const runSpots=list=>{
+    const off=list.filter(p=>p.x<0||p.y<0||p.x>settings.bedW||p.y>settings.bedH);
+    if(off.length){ alert(`${off.length} spot${off.length>1?'s are':' is'} outside the bed. Fix ${off.length>1?'them':'it'} first.`); return; }
+    if(!spotWarned.current&&!confirm(`The laser will fire a ${settings.spotPower}% flash ${settings.spotFlashes}× at ${list.length===1?'this spot':`each of ${list.length} spots`}.\n\nWear eye protection.`)) return;
+    spotWarned.current=true;
+    addLog(list.length===1?`Spot ${spots.indexOf(list[0])+1}: X ${list[0].x} Y ${list[0].y}`:`Spot check: ${list.length} spots`,'sy');
+    grbl.startJob(spotGcode(list,settings),[],'Spot check'); setJob({...grbl.job,paused:false}); };
+
+  const frame=()=>{const mode=settings.frameMode||'box', l=frameGcode(burnable,settings,objects,mode);
+    if(l){addLog(`Framing ${mode==='outline'?'the outlines':'the area that will burn'}${settings.framePower>0?' (low-power laser on)':''}`,'sy'); l.forEach(x=>grbl.send(x))}
+    else addLog('Nothing to frame: no visible layer will burn.','er')};
+  const start=()=>{const r=build(); if(!r) return;
+    const nh=objects.filter(o=>o.hidden&&!o.reference&&!o.maskOnly).length; if(nh) addLog(`${nh} hidden layer${nh>1?'s are':' is'} skipped.`,'sy');
+    if(!confirm(`Start the job?\n\n${r.lines.toLocaleString()} lines, about ${fmtTime(r.seconds)}.\n\nThe laser will fire. Wear eye protection and stay with the machine.`)) return;
+    const lines=[]; r.L.forEach((t,i)=>{const c=t.replace(/;.*$/,'').trim(); if(c) lines.push({text:c,seg:r.segOf[i],t:r.tl[i]})});
+    addLog(`Job started: ${lines.length.toLocaleString()} lines`,'sy'); grbl.startJob(lines,r.segs,projName); setJob({...grbl.job,paused:false})};
+  const [skipping,setSkipping]=useState(false);
+  // ---- save & stop for later / resume (server mode) ----
+  const saveForLater=async()=>{
+    if(!confirm('Save this job and stop?\n\nThe laser finishes the few moves already sent to it (a second or two), then stops. '+
+      'You can then switch everything off.\n\nDon\'t move the material. To continue later: connect, press Home, then Resume.')) return;
+    try{ await grbl.park(); }catch(e){ addLog(e.message,'er'); alert(e.message); } };
+  const resumeSaved=async(force=false)=>{ try{ await grbl.resumeSaved(force); }
+    catch(e){ if(/Home first/.test(e.message)&&!force){ addLog(e.message,'er'); } else { addLog(e.message,'er'); alert(e.message); } } };
+  const discardSaved=async()=>{ if(!confirm('Discard the saved job? It can\'t be resumed afterwards.')) return; try{ await grbl.discardSaved(); }catch(e){ addLog(e.message,'er'); } };
+  const nextShape=async()=>{ setSkipping(true);
+    try{ const r=await grbl.skipShape(); if(r) addLog(`Skipped ${r.label}${r.next?`. Continuing with ${r.next}.`:'. That was the last shape.'}`,'sy'); }
+    catch(e){ addLog(e.message,'er') } finally{ setSkipping(false); setJob(grbl.job?{...grbl.job,paused:grbl.paused}:null) } };
+
+  const running=!!(job&&!job.done&&!job.aborted);
+  // Time left: the generator's estimate, corrected by how fast the laser is really getting through it (last 3 min, pauses excluded).
+  const eta=useRef({key:null,samples:[]});
+  const timeLeft=(()=>{ const j=job; if(!j||!j.estTotal||j.done||j.aborted) return null; const E=eta.current,now=Date.now(), done=Math.max(0,(j.estDone||0)-(j.estLead||0)); // what has actually been burned
+    if(E.key!==j.started){E.key=j.started;E.samples=[]}
+    if(!j.paused&&/^Run/.test(status?.state||'')){ const s=E.samples; if(!s.length||now-s[s.length-1][0]>=200) s.push([now,done]); while(s.length&&now-s[0][0]>180000) s.shift(); }
+    // blend from the plain estimate to the measured pace over the first 10 s of running
+    let rate=1; const s=E.samples; if(s.length>2){ const dt=(s[s.length-1][0]-s[0][0])/1000,de=s[s.length-1][1]-s[0][1];
+      if(dt>=3&&de>0){ const w=Math.min(1,dt/10); rate=(1-w)+w*clamp(de/dt,0.1,5); } }
+    return Math.max(0,(j.estTotal-done)/rate); })();
+  const fmtLeft=sec=>sec<10?'a few seconds':sec<120?`about ${Math.round(sec/5)*5} sec`:sec<3600?`about ${Math.round(sec/60)} min`:`about ${Math.floor(sec/3600)} h ${Math.round(sec%3600/60)} min`;
+  const st=status?.state||(connected?'…':'Offline');
+  const stCls=/^Idle/.test(st)?'ok':/^(Run|Jog|Home|Hold)/.test(st)?'warn':/^(Alarm|Door)/.test(st)?'err':'';
+  const head=status?.wpos;
+  // GRBL reports the laser power in the FS field; it is firing when that is above 0 and the machine isn't held/alarmed
+  const laserOn=connected&&!!status&&(status.fs?.[1]||0)>0&&!/^(Hold|Alarm|Door|Sleep)/.test(status.state||'');
+
+  return html`<div className="app" onDragOver=${e=>e.preventDefault()} onDrop=${onDrop}>
+  <header>
+    <div className="brand">Laser<b>Forge</b><span className="ver" title="LaserForge version">v${APP_VERSION}</span></div>
+    ${machineInfo.version&&machineInfo.version!==APP_VERSION?html`<span className="chip warn" title="The server was restarted with a newer LaserForge while this page was open.">LaserForge v${machineInfo.version} is running: reload this page</span>`:null}
+    <span className=${'chip '+(connected?'ok':'')}>${connected?'Connected':'Not connected'}</span>
+    <span className=${'chip '+stCls}>${st}</span>
+    ${head?html`<span className="chip mono">X ${head[0].toFixed(2)}  Y ${head[1].toFixed(2)}</span>`:null}
+    <div className="spacer"></div>
+    <span className="proj" title=${dirty?'Unsaved changes':'Saved'}>${projName}${dirty?html`<b> •</b>`:''}</span>
+    <button title="Start a new, empty project" onClick=${newProject}>New</button>
+    <button title="Open a project (Ctrl+O)" onClick=${openProject}>Open</button>
+    <button title="Save (Ctrl+S). Save As: Ctrl+Shift+S" onClick=${()=>saveProject(false)}>Save</button>
+    <input ref=${projInput} type="file" accept=".laserforge,.json,application/json" hidden onChange=${async e=>{const f=e.target.files[0]; e.target.value=''; if(f){ try{ await loadProject(await f.text(),f.name) }catch(err){ fail(err) } }}}/>
+    <span className="hsep"></span>
+    <button title="Undo (Ctrl+Z)" disabled=${!hist.current.past.length} onClick=${undo}>↶ Undo</button>
+    <button title="Redo (Ctrl+Y)" disabled=${!hist.current.future.length} onClick=${redo}>↷ Redo</button>
+    <button onClick=${()=>fileRef.current.click()}>Import SVG / image</button>
+    <input ref=${fileRef} type="file" accept=".svg,image/*" multiple hidden onChange=${e=>{for(const f of e.target.files) importFile(f); e.target.value=''}}/>
+  </header>
+
+  <aside>
+    ${srv&&!srv.available?html`<div className="banner">The server can't reach the laser yet: run <span className="mono">pip install pyserial</span> on this computer and restart LaserForge. You can still design and save G-code.</div>`:null}
+    <section>
+      <h3>Machine</h3>
+      ${!connected?html`<div className="row" style=${{marginBottom:6}}>
+          <input type="text" className="wide mono" list="lf-ports" placeholder="Port, e.g. COM5" value=${settings.serverPort||''} onChange=${e=>setSettings({serverPort:e.target.value})} style=${{flex:1,width:'auto'}}/>
+          <datalist id="lf-ports">${ports.map(p=>html`<option key=${p.device} value=${p.device}>${p.description}</option>`)}</datalist>
+          <button title="Look for ports again" onClick=${refreshPorts}>↻</button>
+        </div>
+        ${ports.length?html`<div className="meta" style=${{marginBottom:6}}>${ports.map(p=>`${p.device}: ${p.description}`).join(' · ')}</div>`:null}`:null}
+      <div className="row">
+        ${connected?html`<button className="grow" onClick=${()=>grbl.disconnect()}>Disconnect</button>`
+          :html`<button className="primary grow" disabled=${!srv?.available} onClick=${connect}>Connect laser</button>`}
+        <select value=${settings.baud} onChange=${e=>setSettings({baud:+e.target.value})} disabled=${connected}>
+          ${[115200,250000,230400,57600].map(b=>html`<option key=${b} value=${b}>${b}</option>`)}</select>
+      </div>
+      ${settings.baud!==115200?html`<div className="meta" style=${{color:'var(--warn)',marginTop:6}}>Falcon lasers use 115200. Other speeds will connect but get no sensible reply.</div>`:null}
+      ${connected?html`<div className="meta" style=${{marginTop:6}}>Connected${grbl.port?` on ${grbl.port}`:''}. Jobs keep running if this browser closes.</div>`:null}
+      <div className="row">
+        <button className="grow" disabled=${!connected||running} onClick=${()=>send('$H')}>Home</button>
+        <button className="grow" disabled=${!connected} onClick=${()=>send('$X')}>Unlock</button>
+        <button className="grow" disabled=${!connected||running} onClick=${()=>send('$$')}>$$ Settings</button>
+      </div>
+    </section>
+    <section>
+      <h3>Jog</h3>
+      <div className="row" style=${{alignItems:'flex-start',gap:12}}>
+        <div className="jog">
+          <span></span><button disabled=${!connected||running} onClick=${()=>jog(0,1)}>▲</button><span></span>
+          <button disabled=${!connected||running} onClick=${()=>jog(-1,0)}>◀</button>
+          <button title="Go to work origin" disabled=${!connected||running} onClick=${()=>send('G90 G0 X0 Y0')}>⌂</button>
+          <button disabled=${!connected||running} onClick=${()=>jog(1,0)}>▶</button>
+          <span></span><button disabled=${!connected||running} onClick=${()=>jog(0,-1)}>▼</button><span></span>
+        </div>
+        <div style=${{flex:1}}>
+          <div className="seg">${[0.1,1,10,50].map(v=>html`<button key=${v} className=${settings.jogStep===v?'on':''} onClick=${()=>setSettings({jogStep:v})}>${v}</button>`)}</div>
+          <div className="meta" style=${{marginTop:4}}>step (mm)</div>
+          <${Num} label="Speed" value=${settings.jogSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setSettings({jogSpeed:v})}/>
+        </div>
+      </div>
+      <div className="row"><button className="grow" disabled=${!connected||running} onClick=${()=>{send('G10 L20 P1 X0 Y0');addLog('Work origin set to current head position','sy')}}>Set origin here</button></div>
+    </section>
+    <${SpotsPanel} spots=${spots} setSpots=${setSpots} settings=${settings} setSettings=${setSettings}
+      canAddHead=${connected&&!!head} canRun=${connected&&!running&&!/^Alarm/.test(st)} canJob=${burnable.length>0} canLayer=${!!sel}
+      onAddHead=${spotsHead} onJobCorners=${spotsJob} onLayerCorners=${spotsLayer} onGo=${i=>runSpots([spots[i]])} onRun=${()=>runSpots(spots)}/>
+    <${AlignPanel} align=${align} setAlign=${setAlign} calc=${alignC} settings=${settings} connected=${connected} head=${head}
+      canMove=${connected&&!running&&!/^Alarm/.test(st)} hasRef=${objects.some(o=>o.reference)} scaleRef=${scaleRef} setScaleRef=${setScaleRef}
+      canUndo=${!!alignUndo} tool=${tool} setTool=${setTool} onGo=${goToDesign} onApply=${applyAlign} onUndo=${undoAlign} onFlash=${flashAlign}/>
+    <section>
+      <details>
+        <summary>Machine settings</summary>
+        <${Num} label="Bed width" value=${settings.bedW} min=${10} unit="mm" onChange=${v=>setSettings({bedW:v})}/>
+        <${Num} label="Bed height" value=${settings.bedH} min=${10} unit="mm" onChange=${v=>setSettings({bedH:v})}/>
+        <${Num} label="Max S ($30)" value=${settings.maxS} min=${1} unit="" onChange=${v=>setSettings({maxS:v})}/>
+        <${Sel} label="Origin" value=${settings.origin} onChange=${v=>setSettings({origin:v})} options=${[['bottom-left','Front-left'],['top-left','Back-left']]}/>
+        <${Num} label="Raster overscan" value=${settings.overscan} step=${0.5} min=${0} unit="mm" onChange=${v=>setSettings({overscan:v})}/>
+        <${Num} label="Frame speed" value=${settings.frameSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setSettings({frameSpeed:v})}/>
+        <${Num} label="Frame power" value=${settings.framePower} step=${0.5} min=${0} max=${5} unit="%" onChange=${v=>setSettings({framePower:v})}/>
+        <div className="meta">Frame power above 0 shows the outline with a faint beam (max 5%). Keep it low enough not to mark.</div>
+      </details>
+    </section>
+    <section className="console">
+      <h3>Console</h3>
+      <div className="log mono" ref=${logRef}>${log.map(l=>html`<div key=${l.id} className=${l.cls}>${l.text}</div>`)}</div>
+      <div className="row" style=${{marginTop:6}}>
+        <input type="text" className="wide mono" placeholder=${connected?'Send a command, e.g. $$ or ?':'Connect to send commands'} disabled=${!connected} value=${cmd}
+          onChange=${e=>setCmd(e.target.value)} onKeyDown=${e=>{if(e.key==='Enter'){send(cmd);setCmd('')}}}/>
+      </div>
+    </section>
+  </aside>
+
+  <${BedCanvas} settings=${settings} objects=${objects} selId=${selId} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
+     tool=${tool} setTool=${setTool} onCreate=${createShape} onTab=${toggleTab} alignMarks=${alignMarks} onPick=${pickAlign}
+     measure=${measure} setMeasure=${setMeasure} measureCard=${measureCard} onTransform=${transformLayer} onCurve=${editCurve}
+     onSelect=${setSelId} onMove=${(id,x,y,t)=>update(id,{x,y},`drag:${id}:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
+
+  <aside className="right">
+    <section>
+      <h3>Layers</h3>
+      <div className="objlist">
+        ${objects.length?objects.map(o=>html`<div key=${o.id} className=${'obj'+(o.id===selId?' sel':'')+(o.hidden?' off':'')} onClick=${()=>setSelId(o.id)}>
+          <button className="eye" title=${o.hidden?'Hidden: not shown and not burned. Click to show.':'Visible. Click to hide (hidden layers are not burned).'}
+            onClick=${e=>{e.stopPropagation(); update(o.id,{hidden:!o.hidden},null)}} dangerouslySetInnerHTML=${{__html:o.hidden?EYE_OFF:EYE}}></button>
+          <span className="sw" style=${{background:colorFor(o)}}></span><span className="nm">${o.name}</span>
+          <span className="ty">${o.reference?`Reference${o.locked?' 🔒':''}`:o.maskOnly?'Clip shape':o.type==='image'?(o.clipId!=null?'Image ✂':'Image'):o.mode==='fill'?'Fill':'Line'}</span></div>`)
+        :html`<div className="empty">No items yet.</div>`}
+      </div>
+    </section>
+
+    ${sel?html`<section key=${sel.id}>
+      <h3>${sel.name}</h3>
+      ${sel.kind==='text'?html`<div className="textedit">
+        <textarea ref=${textRef} rows="3" value=${sel.text} placeholder="Type your text" onChange=${e=>editText(sel,{text:e.target.value})}></textarea>
+        <label className="field"><span>Font</span>
+          <select className="picker" value=${sel.font} onChange=${e=>editText(sel,{font:e.target.value})}>
+            ${fonts.map(f=>html`<option key=${f.key} value=${f.key}>${f.name}</option>`)}</select></label>
+        <div className="row" style=${{justifyContent:'flex-end'}}>
+          <button onClick=${()=>fontFileRef.current.click()} title="Use a .ttf, .otf or .woff font from your computer, e.g. from C:\\Windows\\Fonts">Load font file…</button>
+          <input ref=${fontFileRef} type="file" accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff" hidden onChange=${e=>{if(e.target.files[0]) loadFontFile(e.target.files[0]); e.target.value=''}}/>
+        </div>
+        <${Num} label="Font size" value=${sel.fontSize} step=${0.5} min=${1} max=${300} unit="mm" onChange=${v=>editText(sel,{fontSize:v})}/>
+        <${Num} label="Line spacing" value=${sel.lineHeight} step=${0.05} min=${0.6} max=${3} unit="×" onChange=${v=>editText(sel,{lineHeight:v})}/>
+        <div className="seg" style=${{margin:'6px 0 10px'}}>${[['left','Left'],['center','Center'],['right','Right']].map(([v,t])=>html`
+          <button key=${v} className=${sel.align===v?'on':''} onClick=${()=>editText(sel,{align:v})}>${t}</button>`)}</div>
+      </div>`:null}
+      ${sel.type==='image'?html`<div className="refbox">
+        <label className="check" style=${{margin:0}}><input type="checkbox" checked=${!!sel.reference} onChange=${e=>update(sel.id,{reference:e.target.checked,locked:e.target.checked?sel.locked:false,opacity:sel.opacity??60})}/>
+          <b>Reference only</b> (shown for positioning, never burned)</label>
+        ${sel.reference?html`
+          <${Num} label="Opacity" value=${sel.opacity??60} step=${5} min=${5} max=${100} unit="%" onChange=${v=>update(sel.id,{opacity:v})}/>
+          <label className="check"><input type="checkbox" checked=${!!sel.locked} onChange=${e=>update(sel.id,{locked:e.target.checked})}/> Lock (can't be dragged on the bed)</label>`:null}
+      </div>`:null}
+      ${!sel.reference?html`<${PresetPicker} sel=${sel} presets=${presets} onAssign=${assignPreset} onSaveNew=${()=>{setLibOpen(true);setForm(newForm(sel,presets.find(x=>x.id===sel.presetId)))}}/>`:null}
+      ${sel.type==='vector'?html`<div className="seg" style=${{marginBottom:8}}>
+        <button className=${sel.mode==='line'?'on':''} onClick=${()=>update(sel.id,{mode:'line',speed:300,power:100,passes:1})}>Line (cut / score)</button>
+        <button className=${sel.mode==='fill'?'on':''} onClick=${()=>update(sel.id,{mode:'fill',speed:3000,power:40,passes:1})}>Fill (engrave)</button></div>`:null}
+      <${Num} label="X" value=${sel.x} step=${0.1} unit="mm" onChange=${v=>update(sel.id,{x:v})}/>
+      <${Num} label="Y" value=${settings.origin==='bottom-left'?settings.bedH-sel.y-sel.h0*sel.scale:sel.y} step=${0.1} unit="mm"
+        onChange=${v=>update(sel.id,{y:settings.origin==='bottom-left'?settings.bedH-v-sel.h0*sel.scale:v})}/>
+      ${sel.kind==='text'?html`<div className="meta" style=${{margin:'2px 0 4px'}}>Size ${f3(sel.w0)} × ${f3(sel.h0)} mm. Change it with Font size.</div>`
+       :sel.kind==='rect'||sel.kind==='ellipse'?html`
+        <${Num} label="Width" value=${sel.shapeW} step=${0.1} min=${0.5} unit="mm" onChange=${v=>editShape(sel,{shapeW:v})}/>
+        <${Num} label="Height" value=${sel.shapeH} step=${0.1} min=${0.5} unit="mm" onChange=${v=>editShape(sel,{shapeH:v})}/>
+        ${sel.kind==='rect'?html`<${Num} label="Corner radius" value=${sel.radius} step=${0.5} min=${0} unit="mm" onChange=${v=>editShape(sel,{radius:v})}/>`:null}`
+       :html`
+        <${Num} label="Width" value=${sel.w0*sel.scale} step=${0.1} min=${0.1} unit="mm" onChange=${v=>resize(sel,v/sel.w0)}/>
+        <${Num} label="Height" value=${sel.h0*sel.scale} step=${0.1} min=${0.1} unit="mm" onChange=${v=>resize(sel,v/sel.h0)}/>`}
+      <label className="field" title="Degrees, positive turns clockwise on screen"><span>Rotation</span><div className="inp">
+        <button className="rotb" title="Rotate 90° left" onClick=${()=>update(sel.id,{rot:normDeg((sel.rot||0)-90)})}>⟲</button>
+        <button className="rotb" title="Rotate 90° right" onClick=${()=>update(sel.id,{rot:normDeg((sel.rot||0)+90)})}>⟳</button>
+        <${RotNum} value=${sel.rot||0} onChange=${v=>update(sel.id,{rot:normDeg(v)})}/><em>°</em></div></label>
+      <div className="row" style=${{margin:'6px 0 10px'}}>
+        <button className="grow" onClick=${()=>update(sel.id,{x:(settings.bedW-sel.w0*sel.scale)/2,y:(settings.bedH-sel.h0*sel.scale)/2})}>Center on bed</button>
+        <button title="Duplicate (Ctrl+D)" onClick=${()=>duplicate(sel.id)}>Duplicate</button>
+        <button className="danger" onClick=${()=>remove(sel.id)}>Delete</button>
+      </div>
+      ${!sel.reference?html`
+      <${Num} label="Speed" value=${sel.speed} step=${50} min=${1} unit="mm/m" onChange=${v=>update(sel.id,{speed:v})}/>
+      <${Num} label="Power" value=${sel.power} step=${1} min=${0} max=${100} unit="%" onChange=${v=>update(sel.id,{power:v})}/>
+      <${Num} label="Passes" value=${sel.passes} step=${1} min=${1} max=${50} unit="" onChange=${v=>update(sel.id,{passes:Math.round(v)})}/>`:null}
+      ${sel.type==='vector'&&(sel.maskOnly||objects.some(o=>o.clipId===sel.id))?html`<div className="clipbox">
+        <div className="meta">Clip shape for ${objects.filter(o=>o.clipId===sel.id).map(o=>o.name).join(', ')||'no images yet'}.</div>
+        <label className="check"><input type="checkbox" checked=${!!sel.maskOnly} onChange=${e=>update(sel.id,{maskOnly:e.target.checked})}/> Don't burn this outline</label>
+      </div>`:null}
+      ${sel.kind==='curve'&&tool==='select'?html`<div className="meta" style=${{margin:'0 0 8px'}}>Drag the diamond points to reshape. Double-click a point to remove it, or double-click the line to add one.</div>`:null}
+      ${sel.type==='vector'&&sel.mode==='line'&&!sel.maskOnly?html`<div className="tabsbox">
+        <div className="tabhead"><span>Tabs</span><span className="meta">${sel.tabs?.length?`${sel.tabs.length} tab${sel.tabs.length>1?'s':''}`:'None'}</span></div>
+        ${sel.tabs?.length?html`
+          <${Num} label="Tab width" value=${sel.tabWidth??1} step=${0.1} min=${0.1} max=${20} unit="mm" onChange=${v=>update(sel.id,{tabWidth:v})}/>
+          <label className="check"><input type="checkbox" checked=${sel.cutTabsAtEnd!==false} onChange=${e=>update(sel.id,{cutTabsAtEnd:e.target.checked})}/> Cut the tabs at the end of the job</label>`
+          :html`<div className="meta" style=${{marginBottom:6}}>Tabs hold parts in place during every pass. They are cut last, so parts drop at the very end.</div>`}
+        <div className="row">
+          <button className=${'grow'+(tool==='tab'?' primary':'')} onClick=${()=>setTool(tool==='tab'?'select':'tab')}>${tool==='tab'?'Done adding tabs':'Add tabs'}</button>
+          <button disabled=${!sel.tabs?.length} onClick=${()=>update(sel.id,{tabs:[]})}>Clear</button>
+        </div>
+      </div>`:null}
+      ${sel.type==='vector'&&sel.mode==='fill'?html`<${Num} label="Line interval" value=${sel.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>update(sel.id,{interval:v})}/>`:null}
+      ${sel.type==='image'&&!sel.reference?html`
+        <div className="clipbox">
+          <label className="field"><span>Clip to shape</span>
+            <select className="picker" value=${sel.clipId??''} onChange=${e=>setClip(sel,e.target.value)}>
+              <option value="">None (whole image)</option>
+              ${objects.filter(canClip).map(o=>html`<option key=${o.id} value=${o.id}>${o.name}</option>`)}
+            </select></label>
+          <div className="meta">${sel.clipId!=null?'Only the part inside the shape is engraved.'
+            :objects.some(canClip)?'Pick a closed shape to engrave only inside it.':'Draw a closed outline with the Curve tool (C) around the part to keep, then pick it here.'}</div>
+        </div>
+        <${Sel} label="Mode" value=${sel.dither} onChange=${v=>update(sel.id,{dither:v})} options=${[['floyd','Dither (Floyd–Steinberg)'],['threshold','Threshold'],['grayscale','Grayscale (varies power)']]}/>
+        ${sel.dither==='grayscale'?html`<${Num} label="Min power" value=${sel.minPower} step=${1} min=${0} max=${100} unit="%" onChange=${v=>update(sel.id,{minPower:v})}/>`:null}
+        <${Num} label="Resolution" value=${sel.lpmm} step=${1} min=${1} max=${30} unit="lines/mm" onChange=${v=>update(sel.id,{lpmm:v})}/>
+        <${Num} label="Brightness" value=${sel.brightness} step=${5} min=${-100} max=${100} unit="" onChange=${v=>update(sel.id,{brightness:v})}/>
+        <${Num} label="Contrast" value=${sel.contrast} step=${5} min=${-100} max=${100} unit="" onChange=${v=>update(sel.id,{contrast:v})}/>
+        <label className="check"><input type="checkbox" checked=${sel.invert} onChange=${e=>update(sel.id,{invert:e.target.checked})}/> Invert (for dark materials or slate)</label>`:null}
+    </section>`:null}
+
+    <${Library} presets=${presets} open=${libOpen} setOpen=${setLibOpen} sel=${sel}
+      picked=${picked} setPicked=${setPicked} expanded=${expanded} toggleExpanded=${toggleExpanded} form=${form} setForm=${setForm}
+      onAssign=${assignPreset} onSaveForm=${saveForm} onUpdateFromLayer=${updateFromLayer} onDelete=${deletePreset}
+      onExport=${exportPresets} onImport=${importPresets}/>
+
+    <section>
+      <h3>Job</h3>
+      <div className="row">
+        <button className="grow" disabled=${!burnable.length} onClick=${build}>Estimate</button>
+        <button className="grow" disabled=${!burnable.length} onClick=${saveGcode}>Save G-code</button>
+      </div>
+      ${estimate?html`<div className="meta" style=${{marginTop:6}}>${estimate.lines.toLocaleString()} lines · about ${fmtTime(estimate.seconds)}</div>`:null}
+      <div className="row" style=${{marginTop:10}}>
+        <div className="framegrp">
+          <button className="grow" disabled=${!connected||running||!burnable.length} onClick=${frame}>Frame</button>
+          <div className="seg mini">${[['box','Box','Trace one rectangle around everything that burns'],['outline','Outline','Trace each clip shape, or a snug outline around each layer']].map(([v,t,tip])=>html`
+            <button key=${v} title=${tip} className=${(settings.frameMode||'box')===v?'on':''} onClick=${()=>setSettings({frameMode:v})}>${t}</button>`)}</div>
+        </div>
+        <button className="primary grow" disabled=${!connected||running||!burnable.length||/^Alarm/.test(st)} onClick=${start}>Start</button>
+      </div>
+      <div className="row">
+        ${job?.paused?html`<button className="grow" disabled=${!running} onClick=${()=>grbl.resume()}>Resume</button>`
+          :html`<button className="grow" disabled=${!running} onClick=${()=>grbl.hold()}>Pause</button>`}
+        <button className="grow" disabled=${!running||skipping||!job?.segCount} title="Stop burning the current shape and its remaining passes, then carry on with the next shape" onClick=${nextShape}>${skipping?'Skipping…':'Next shape ⏭'}</button>
+        <button className="danger grow" disabled=${!connected} onClick=${()=>{grbl.stop();addLog('Stopped. Laser off. Unlock or Home before the next job.','er')}}>Stop</button>
+      </div>
+      ${running?html`<div className="row">
+        <button className="grow" disabled=${machineInfo.parking||skipping} title="Stop at an exact point and save the job, so you can switch everything off and continue later" onClick=${saveForLater}>
+          ${machineInfo.parking?'Saving…':'⏏ Save & stop for later'}</button></div>`:null}
+      ${machineInfo.saved&&!running?html`<div className="savedcard">
+        <div className="cardh">Saved job: ${machineInfo.saved.name||'untitled'}</div>
+        <div className="progress"><div style=${{width:(100*machineInfo.saved.index/Math.max(1,machineInfo.saved.total))+'%'}}></div></div>
+        <div className="meta">${Math.round(100*machineInfo.saved.index/Math.max(1,machineInfo.saved.total))}% done · saved ${new Date(machineInfo.saved.savedAt*1000).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})}
+          ${machineInfo.saved.estTotal?` · about ${fmtLeft(Math.max(0,machineInfo.saved.estTotal-machineInfo.saved.estDone)).replace(/^about /,'')} of burning left (plain estimate)`:''}</div>
+        ${!connected?html`<div className="meta" style=${{marginTop:6}}>Connect the laser, then Home, then Resume.</div>`
+          :!machineInfo.homed?html`<div className="anote warn">Press <b>Home</b> first so the laser knows exactly where it is. Unlock alone would put the rest of the job in the wrong place.
+              <div className="row" style=${{marginTop:6}}><button className="grow" onClick=${()=>send('$H')}>Home now</button>
+              <button title="Only if your laser has no homing switches and the head is exactly where it was" onClick=${()=>{ if(confirm('Resume without homing? Only do this if the laser has not been switched off or moved since the job was saved.')) resumeSaved(true) }}>Resume anyway…</button></div></div>`:null}
+        <div className="row" style=${{marginTop:8}}>
+          <button className="primary grow" disabled=${!connected||!machineInfo.homed||/^Alarm/.test(st)} onClick=${()=>resumeSaved(false)}>Resume</button>
+          <button onClick=${discardSaved}>Discard</button>
+        </div>
+      </div>`:null}
+      ${job?html`<div>
+        <div className="progress"><div style=${{width:(100*job.acked/Math.max(1,job.total))+'%'}}></div></div>
+        <div className="meta">${job.resumedFrom!=null?`Resumed from ${Math.round(job.resumedFrom*100)}% · `:''}${job.parked?'Saved for later':job.aborted?'Stopped':job.done?'Finished':job.paused?'Paused':job.sent?'Finishing the last moves':'Running'} · ${job.acked.toLocaleString()} / ${job.total.toLocaleString()} lines${job.skipCount?` · ${job.skipCount} skipped`:''}${job.errors?` · ${job.errors} errors`:''}</div>
+        ${timeLeft!=null?html`<div className="eta" data-sec=${Math.round(timeLeft)}><b>${fmtLeft(timeLeft)}</b> left${job.paused?' (paused)':''}${job.started?html`<span className="meta"> · ${fmtTime((Date.now()-job.started)/1000)} so far</span>`:null}</div>`
+          :job.done&&job.started&&job.finished?html`<div className="eta">Took <b>${fmtTime((job.finished-job.started)/1000)}</b></div>`:null}
+      </div>`:null}
+    </section>
+  </aside>
+  </div>`;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LaserForge</title>
+<meta name="laserforge-version" content="{{VERSION}}"><!-- filled in by laserforge_server.py, the one place the version is set -->
+<link rel="stylesheet" href="style.css">
+<!-- Libraries are bundled in vendor/, so LaserForge works with no internet. -->
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script src="vendor/htm.umd.js"></script>
+<script src="vendor/opentype.min.js"></script>
+</head>
+<body>
+<div id="root"><div class="nostart">LaserForge needs its server. Run <code>python laserforge_server.py</code> and open
+<a href="http://localhost:8765/">http://localhost:8765/</a>.</div></div>
+<script src="js/core.js"></script>
+<script src="js/shapes.js"></script>
+<script src="js/gcode.js"></script>
+<script src="js/library.js"></script>
+<script src="js/machine.js"></script>
+<script src="js/panels.js"></script>
+<script src="js/canvas.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
