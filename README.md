@@ -1,7 +1,7 @@
 # LaserForge
 
 A personal project for running my Falcon 5W: a LightBurn-style designer and G-code sender that
-runs in the browser, with a small Python server that can stream jobs to the laser on its own.
+runs in the browser, with a small Python server that talks to the laser and streams the jobs.
 
 Built for a Creality Falcon 5W (GRBL 1.1, 400 × 415 mm, origin front-left, homing enabled), but
 anything running GRBL 1.1 with laser mode (`$32=1`) should work.
@@ -13,9 +13,19 @@ pip install pyserial              # once; lets the server drive the laser
 python laserforge_server.py       # opens http://localhost:8765 in your browser
 ```
 
-Use Chrome or Edge. Keep `laserforge.html` and the `vendor/` folder next to `laserforge_server.py`.
+Use Chrome or Edge. Keep the `app/` and `vendor/` folders next to `laserforge_server.py`.
 Everything LaserForge needs (React, htm, opentype.js and the fonts) is in `vendor/`, so it works
 with no internet connection.
+
+The server streams the G-code to the laser, so a job keeps running if the browser closes, crashes
+or the computer locks; reopen the page and it reattaches. The page always needs the server: it
+can't be opened as a file on its own.
+
+### Updating
+
+If the folder is a git clone: stop the server, run `git pull`, start the server again, and reload
+the page. Your material library, machine settings and saved job are kept (they're in
+`laserforge.db` and friends, which git leaves alone).
 
 Options:
 
@@ -27,13 +37,6 @@ Options:
 | `--no-browser` | Don't open a browser window at startup. |
 | `--port=8765` | Use a different port. |
 | `--data=FOLDER` | Keep the material library and saved job in another folder. |
-
-### Two ways to connect
-
-- **Through the server** (recommended): the server streams the G-code, so a job keeps running if
-  the browser closes, crashes or the computer locks. Reopen the page and it reattaches.
-- **Browser USB**: the page talks to the laser directly with Web Serial. No server needed, but the
-  tab has to stay open for the whole job.
 
 ### Using it from another computer (`--lan`)
 
@@ -59,6 +62,8 @@ encrypted. Don't expose the port to the internet.
   before cut), and **tabs** that hold parts in place until the end of the job.
 - **Material library**: presets by material › thickness › name, stored in SQLite; import from a
   LightBurn `.clb` library with `tools/clb_to_laserforge.py`.
+- **Machine settings** (bed size, max power, jog, spots, alignment points) are stored by the
+  server too, so every browser sees the same ones.
 - **Placement**: spot flashes to mark positions on the material, frame, two-point alignment to
   match the design to material that's already on the bed, a reference photo layer, and a measure
   tool to scale it.
@@ -80,16 +85,38 @@ python tools/clb_to_laserforge.py "My Library.clb" my-materials.json
 This writes a `.json` file (`laserforge-materials.json` if you leave off the second name) that you
 can import from the material library panel.
 
+## Code layout
+
+| Path | What's in it |
+|---|---|
+| `laserforge_server.py` | The server: serves the page, stores presets and settings in SQLite, talks to the laser, the console dashboard. `VERSION` here is the one place the version number is set. |
+| `app/index.html` | The page shell; loads the stylesheet, the libraries and the scripts below in order. |
+| `app/style.css` | All the styles. |
+| `app/js/core.js` | React shortcuts, machine settings and small helpers. |
+| `app/js/shapes.js` | SVG import, image processing, toolpaths, drawing and text. |
+| `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
+| `app/js/library.js` | The material library panel. |
+| `app/js/machine.js` | Talking to the laser through the server. |
+| `app/js/panels.js` | Small inputs and the Spots and Alignment panels. |
+| `app/js/canvas.js` | The bed canvas and its tools. |
+| `app/js/app.js` | The main App component. |
+| `vendor/` | Bundled libraries and fonts. |
+| `tools/` | The LightBurn library converter. |
+| `tests/` | Automated tests. |
+
+There's no build step: the scripts are plain files that share their top-level names, so edit and
+reload.
+
 ## Tests
 
 The `tests/` folder has browser tests that run against a simulated GRBL laser, plus server tests.
-See [tests/README.md](tests/README.md).
+They run automatically on GitHub for every pull request. See [tests/README.md](tests/README.md).
 
 ## Files LaserForge creates
 
 These are next to the server (or in `--data`) and are not part of the repo:
 
-- `laserforge.db`: the material library
+- `laserforge.db`: the material library and machine settings
 - `laserforge_saved_job.json`: a job saved with **Save & stop for later**
 - `laserforge_access.json`: the `--lan` access code
 

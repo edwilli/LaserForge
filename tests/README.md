@@ -1,19 +1,20 @@
 # LaserForge tests
 
 These tests drive the real app in a headless Chrome against a **simulated GRBL laser**, so they never
-move or fire the Falcon. Run them after changing anything in `laserforge.html` or `laserforge_server.py`.
+move or fire the Falcon. Run them after changing anything in `app/` or `laserforge_server.py`.
 
 ## What's here
 
 | File | What it checks |
 |---|---|
 | `grblsim.py` | A small GRBL 1.1 simulator on a pseudo-terminal: 15-move planner, flow control, feed hold, soft reset, homing, Alarm lock, and `ALARM:1` on demand (send it `SIGUSR1`). |
-| `helpers.js` | Shared test code: start the simulator, open the app with the internet blocked, draw shapes, connect, and an in-page GRBL for **Browser USB** mode. |
-| `specs/offline-and-editor.spec.js` | The app loads and renders text with **no internet** (libraries and fonts from `vendor/`); the server won't serve anything outside `vendor/`; shapes, passes, job order, tabs and undo. |
-| `specs/alarm.spec.js` | An `ALARM` mid-job stops the job in both connection modes: nothing more is sent, the log explains it, Start stays locked until you home. |
-| `specs/jobs.spec.js` | **Next shape** in Browser USB mode; a server job survives the browser closing, and the reopened page can skip; **Save & stop for later** → power off → home → resume gives exactly the same moves as an uninterrupted run. |
+| `helpers.js` | Shared test code: start the simulator or a server, open the app with the internet blocked, draw shapes, connect. |
+| `specs/offline-and-editor.spec.js` | The app loads and renders text with **no internet** (libraries and fonts from `vendor/`); the server serves nothing outside `vendor/`; shapes, passes, job order, tabs and undo. |
+| `specs/alarm.spec.js` | An `ALARM` mid-job stops the job: nothing more is sent, the log explains it, Start stays locked until you home. |
+| `specs/jobs.spec.js` | **Next shape** skips exactly the rest of the shape that's burning; a job survives the browser closing, and the reopened page can skip; **Save & stop for later** → power off → home → resume gives exactly the same moves as an uninterrupted run. |
+| `specs/settings.spec.js` | Machine settings and spots are stored by the server and shared between browsers; settings from 0.21 (kept in the browser) move over; the settings API rejects bad values; the page shows the server's version. |
 | `specs/project.spec.js` | Save a `.laserforge` project, reload, open it: same layers, same G-code; hidden layers aren't burned. |
-| `test_server.py` | Server checks without a browser: host-header check, `vendor/` paths, JSON-only POSTs, and the `--lan` access code (login page, cookie, wrong-code lockout, this computer never locked out). |
+| `test_server.py` | Server checks without a browser: host-header check, `app/` and `vendor/` paths (nothing outside them), the version filled in, JSON-only POSTs, and the `--lan` access code (login page, cookie, wrong-code lockout, this computer never locked out). |
 
 ## Running them
 
@@ -31,7 +32,11 @@ python3 -m unittest test_server  # the server tests (a few seconds)
 
 The browser tests start their own server on port **8766** with its data in `tests/.work/`, so they
 never touch the LaserForge you normally run on 8765 or your material library. The save-and-resume
-test starts and stops another server on 8767. The server tests use 8768 and 8769.
+test starts and stops another server on 8767, and the settings test one on 8772. The server tests
+use 8768 and 8769.
+
+On GitHub, `.github/workflows/tests.yml` runs both sets of tests for every pull request and every
+push to main. If a run fails, the Playwright report is attached to it.
 
 Useful extras:
 
