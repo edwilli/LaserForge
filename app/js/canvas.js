@@ -24,7 +24,7 @@ const TOOL_HINT={
   pickA:'Click point A on the design, e.g. the blade tip. Zoom in for accuracy.',
   pickB:'Click point B on the design, e.g. the heel. Pick it far from A for the best rotation.',
 };
-function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSelect,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve}){
+function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setTool,onSelect,onToggle,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve}){
   const cdrag=useRef(null);
   const selCurve=()=>{const o=objects.find(x=>x.id===selId); return o&&o.kind==='curve'&&!o.locked&&!o.hidden&&tool==='select'?o:null};
   const ctrlAt=(sx,sy)=>{ const o=selCurve(); if(!o) return -1; const T=layerXf(o);
@@ -72,7 +72,9 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
   const zoomTo=([x0,y0,x1,y1])=>{ const pad=50,cx=(46+size.w)/2;
     const z=clamp(Math.min((size.w-46-pad*2)/Math.max(x1-x0,1)/base.k,(size.h-pad*2)/Math.max(y1-y0,1)/base.k),ZMIN,ZMAX),k2=base.k*z;
     setZv({z,px:cx-(x0+x1)/2*k2-base.ox,py:size.h/2-(y0+y1)/2*k2-base.oy}) };
-  const selObj=objects.find(o=>o.id===selId);
+  const selSet=new Set(selIds), selObjs=objects.filter(o=>selSet.has(o.id));
+  const selBounds=selObjs.length?selObjs.map(objectBounds).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]):null;
+  const box=useRef(null); const [boxRect,setBoxRect]=useState(null);   // Ctrl+drag selection box
   const pan=useRef(null),pointers=useRef(new Map()),pinch=useRef(null),space=useRef(false);
   useEffect(()=>{const c=cv.current;
     const h=e=>{e.preventDefault(); const r=c.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0015)),e.clientX-r.left,e.clientY-r.top)};
@@ -122,8 +124,9 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
           ctx.beginPath(); tp.forEach(([px,py],i)=>{const [bx,by]=T.f(px,py),sx=X(bx),sy=Y(by); i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)}); ctx.stroke();
           const [bx,by]=T.f(...tp[Math.floor(tp.length/2)]); ctx.beginPath(); ctx.arc(X(bx),Y(by),3.5,0,Math.PI*2); ctx.fill(); }
         ctx.restore(); }
-      if(o.id===selId){ctx.setLineDash([5,4]);ctx.strokeStyle=css('--accent');ctx.lineWidth=1;ctx.beginPath();
-        layerCorners(o).forEach(([bx,by],i)=>i?ctx.lineTo(X(bx),Y(by)):ctx.moveTo(X(bx),Y(by))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+      if(selSet.has(o.id)){ctx.setLineDash([5,4]);ctx.strokeStyle=css('--accent');ctx.lineWidth=1;ctx.beginPath();
+        layerCorners(o).forEach(([bx,by],i)=>i?ctx.lineTo(X(bx),Y(by)):ctx.moveTo(X(bx),Y(by))); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);}
+      if(o.id===selId){
         if(o.kind==='curve'&&!o.locked&&tool==='select'){ ctx.fillStyle=css('--accent'); ctx.strokeStyle='#fff'; ctx.lineWidth=1.2;
           for(const [cx2,cy2] of o.ctrl){const [bx,by]=T.f(cx2,cy2); ctx.beginPath(); ctx.moveTo(X(bx),Y(by)-5.5); ctx.lineTo(X(bx)+5.5,Y(by)); ctx.lineTo(X(bx),Y(by)+5.5); ctx.lineTo(X(bx)-5.5,Y(by)); ctx.closePath(); ctx.fill(); ctx.stroke();} }
         if(!o.locked&&tool==='select'){ const hd=layerHandles(o,k); ctx.fillStyle='#fff'; ctx.strokeStyle=css('--accent'); ctx.lineWidth=1.5;
@@ -131,6 +134,8 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
           for(const [hx,hy] of hd.corners){ctx.fillRect(X(hx)-4.5,Y(hy)-4.5,9,9);ctx.strokeRect(X(hx)-4.5,Y(hy)-4.5,9,9)}
           ctx.beginPath(); ctx.arc(X(hd.knob[0]),Y(hd.knob[1]),5.5,0,Math.PI*2); ctx.fill(); ctx.stroke(); } }
     }
+    if(boxRect){ const [ax,ay]=boxRect.a,[bx,by]=boxRect.b; ctx.save(); ctx.fillStyle='rgba(255,122,26,.08)'; ctx.strokeStyle=css('--accent'); ctx.setLineDash([4,3]); ctx.lineWidth=1;
+      ctx.fillRect(X(Math.min(ax,bx)),Y(Math.min(ay,by)),Math.abs(bx-ax)*k,Math.abs(by-ay)*k); ctx.strokeRect(X(Math.min(ax,bx))+.5,Y(Math.min(ay,by))+.5,Math.abs(bx-ax)*k,Math.abs(by-ay)*k); ctx.restore(); }
     if(xf.current&&xfLabel){ ctx.save(); ctx.font='bold 12px system-ui'; const tw=ctx.measureText(xfLabel.text).width;
       ctx.fillStyle='rgba(13,15,18,.85)'; ctx.fillRect(xfLabel.x+12,xfLabel.y+10,tw+12,20); ctx.fillStyle=css('--accent'); ctx.textAlign='left'; ctx.fillText(xfLabel.text,xfLabel.x+18,xfLabel.y+24); ctx.restore(); }
     if(draft){ ctx.save(); ctx.strokeStyle=css('--accent'); ctx.fillStyle=css('--accent'); ctx.setLineDash([4,3]); ctx.lineWidth=1.3; ctx.beginPath();
@@ -223,8 +228,16 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
     if(hh){ const T=layerXf(hh.o); xf.current={...hh,o0:hh.o,t:Date.now(),anchor:hh.kind==='resize'?hh.hd.corners[(hh.i+2)%4]:null,
         a0:Math.atan2(my-T.cy,mx-T.cx)}; return; }
     if(e.shiftKey){ if(mx>=0&&mx<=settings.bedW&&my>=0&&my<=settings.bedH) onAddSpot(Math.round(mx*10)/10,Math.round((settings.origin==='bottom-left'?settings.bedH-my:my)*10)/10); return; }
+    const multi=e.ctrlKey||e.metaKey;
     for(let i=objects.length-1;i>=0;i--){const o=objects[i]; if(o.locked||o.hidden) continue; const [lx,ly]=layerXf(o).inv(mx,my);
-      if(lx>=0&&lx<=o.w0&&ly>=0&&ly<=o.h0){onSelect(o.id);drag.current={id:o.id,mx,my,x:o.x,y:o.y,t:Date.now()};cv.current.setPointerCapture(e.pointerId);return}}
+      if(lx>=0&&lx<=o.w0&&ly>=0&&ly<=o.h0){
+        if(multi){ onToggle(o.id); return; }   // Ctrl+click adds or removes a layer
+        // drag the whole selection if this layer is part of it, otherwise just this layer
+        const group=selSet.has(o.id)&&selIds.length>1?selObjs.filter(x=>!x.locked):[o];
+        if(!(selSet.has(o.id)&&selIds.length>1)) onSelect([o.id]);
+        drag.current={starts:Object.fromEntries(group.map(x=>[x.id,[x.x,x.y]])),mx,my,sx:e.clientX,sy:e.clientY,moved:false,clicked:o.id,t:Date.now()};
+        cv.current.setPointerCapture(e.pointerId); return; } }
+    if(multi&&tool==='select'){ box.current={a:[mx,my]}; setBoxRect({a:[mx,my],b:[mx,my]}); return; }
     pan.current={x:e.clientX,y:e.clientY,px:zv.px,py:zv.py,moved:false}; };
   const move=e=>{
     if(pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId,rel(e));
@@ -234,6 +247,7 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
     if(pinch.current&&pointers.current.size===2){ const [a,b]=[...pointers.current.values()],p=pinch.current;
       const z=clamp(p.z*Math.hypot(a.x-b.x,a.y-b.y)/p.d,ZMIN,ZMAX),k2=base.k*z,mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
       setZv({z,px:mx-(p.mx-p.ox)/p.k*k2-base.ox,py:my-(p.my-p.oy)/p.k*k2-base.oy}); return; }
+    if(box.current){ const [mx,my]=toMM(e); setBoxRect({a:box.current.a,b:[mx,my]}); return; }
     if(pan.current){ const p=pan.current,dx=e.clientX-p.x,dy=e.clientY-p.y;
       if(Math.abs(dx)+Math.abs(dy)>3) p.moved=true;
       if(p.moved) setZv(v=>({...v,px:p.px+dx,py:p.py+dy})); return; }
@@ -261,14 +275,22 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
     if(!drag.current&&!pan.current&&!pinch.current&&tool==='select'){ const r=rel(e),hh=handleAt(r.x,r.y);
       const cur=ctrlAt(r.x,r.y)>=0?'move':!hh?null:hh.kind==='rotate'?'grab':(hh.i%2===0?'nwse-resize':'nesw-resize'); if(cur!==hoverCur) setHoverCur(cur); }
     const d=drag.current; if(!d) return; const [mx,my]=toMM(e);
-    onMove(d.id,Math.round((d.x+mx-d.mx)*10)/10,Math.round((d.y+my-d.my)*10)/10,d.t)};
+    if(!d.moved&&Math.abs(e.clientX-d.sx)+Math.abs(e.clientY-d.sy)<=3) return;   // a click, not a drag (yet)
+    d.moved=true; onMove(d.starts,Math.round((mx-d.mx)*10)/10,Math.round((my-d.my)*10)/10,d.t)};
   const up=e=>{
     pointers.current.delete(e.pointerId);
     if(cdrag.current){ cdrag.current=null; return; }
     if(xf.current){ xf.current=null; setXfLabel(null); return; }
     if(mdrag.current){ mdrag.current=null; if(measure&&Math.hypot(measure.b[0]-measure.a[0],measure.b[1]-measure.a[1])<0.01) setMeasure(null); return; }
     if(pinch.current){ if(pointers.current.size<2) pinch.current=null; return; }
-    if(pan.current){ if(!pan.current.moved) onSelect(null); pan.current=null; return; }
+    if(box.current){ const r=boxRect||{a:box.current.a,b:box.current.a}; box.current=null; setBoxRect(null);
+      const x0=Math.min(r.a[0],r.b[0]),x1=Math.max(r.a[0],r.b[0]),y0=Math.min(r.a[1],r.b[1]),y1=Math.max(r.a[1],r.b[1]);
+      if((x1-x0)*view.k<3&&(y1-y0)*view.k<3) return;
+      // layers completely inside the box join the selection
+      const inside=objects.filter(o=>!o.hidden&&!o.locked).filter(o=>{const [a,b,c,d]=objectBounds(o); return a>=x0&&b>=y0&&c<=x1&&d<=y1}).map(o=>o.id);
+      if(inside.length) onSelect([...selIds,...inside.filter(id=>!selSet.has(id))]); return; }
+    if(pan.current){ if(!pan.current.moved) onSelect([]); pan.current=null; return; }
+    if(drag.current&&!drag.current.moved&&selIds.length>1) onSelect([drag.current.clicked]);   // clicked one layer of a selection: select just it
     drag.current=null;
     if(!draft) return;
     if(draft.kind==='rect'||draft.kind==='ellipse'){ const [ax,ay]=draft.a,[bx,by]=draft.b,w=Math.abs(bx-ax),h=Math.abs(by-ay);
@@ -285,8 +307,8 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
       <span className="zl" title="Scroll to zoom, drag empty space to pan">${Math.round(zv.z*100)}%</span>
       <button title="Zoom in (+)" onClick=${()=>zoomCenter(1.25)}>+</button>
       <button title="Fit the whole bed (0)" onClick=${fitBed}>Fit</button>
-      <button title="Zoom to the selected layer" disabled=${!selObj} onClick=${()=>selObj&&zoomTo(objectBounds(selObj))}>Selection</button>
+      <button title="Zoom to the selection" disabled=${!selBounds} onClick=${()=>selBounds&&zoomTo(selBounds)}>Selection</button>
     </div>
-    <div className="hint">${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG, DXF or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
+    <div className="hint">${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Ctrl+click or Ctrl+drag selects several layers. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG, DXF or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
 }
 

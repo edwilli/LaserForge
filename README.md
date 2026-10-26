@@ -58,6 +58,10 @@ encrypted. Don't expose the port to the internet.
 - **Design**: rectangles, ellipses, lines, polylines, freehand pen, text from bundled or your own
   fonts, SVG and DXF import, images with Floyd–Steinberg / threshold / grayscale dithering, rotation,
   resize handles, and spline outlines that clip an image to just the part you want engraved.
+- **Selecting several layers**: Ctrl+click, Ctrl+drag a box, Shift+click a range in the layer
+  list, or Ctrl+A. Drag, nudge with the arrow keys, duplicate or delete them together, **align**
+  them (left, centre, right, top, middle, bottom; to the selection, the first one picked, or the
+  bed) and **distribute** them with equal gaps.
 - **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
   before cut), and **tabs** that hold parts in place until the end of the job.
 - **Material library**: presets by material › thickness › name, stored in SQLite; import from a

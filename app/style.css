@@ -143,3 +143,5 @@ select.picker{max-width:200px}
 .textedit textarea:focus{outline:1px solid var(--accent);border-color:var(--accent)}
 .nostart{max-width:520px;margin:15vh auto;padding:24px;line-height:1.5;color:var(--muted)}
 .nostart code{color:var(--text)}.nostart a{color:var(--accent)}
+.alignbar{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.alignbar button{display:flex;align-items:center;justify-content:center;padding:6px 0}
