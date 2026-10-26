@@ -20,6 +20,15 @@ const EYE='<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="c
 const EYE_OFF='<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 10S5 4 10 4s8.5 6 8.5 6-3.5 6-8.5 6-8.5-6-8.5-6z"/><path d="M3 17L17 3"/></svg>';
 const colorFor=o=>o.type==='image'?'#e0c08a':o.mode==='fill'?'var(--fill)':'var(--cut)';
 
+/* Align buttons: [how, tooltip, svg body] */
+const ALIGN_BTNS=[
+  ['left','Align left edges','<rect x="2" y="2" width="1.6" height="16"/><rect x="5" y="4.5" width="11" height="4" rx="1"/><rect x="5" y="11.5" width="7" height="4" rx="1"/>'],
+  ['hcenter','Align centres (left to right)','<rect x="9.2" y="2" width="1.6" height="16"/><rect x="3.5" y="4.5" width="13" height="4" rx="1"/><rect x="6" y="11.5" width="8" height="4" rx="1"/>'],
+  ['right','Align right edges','<rect x="16.4" y="2" width="1.6" height="16"/><rect x="4" y="4.5" width="11" height="4" rx="1"/><rect x="8" y="11.5" width="7" height="4" rx="1"/>'],
+  ['top','Align top edges','<rect x="2" y="2" width="16" height="1.6"/><rect x="4.5" y="5" width="4" height="11" rx="1"/><rect x="11.5" y="5" width="4" height="7" rx="1"/>'],
+  ['vcenter','Align middles (top to bottom)','<rect x="2" y="9.2" width="16" height="1.6"/><rect x="4.5" y="3.5" width="4" height="13" rx="1"/><rect x="11.5" y="6" width="4" height="8" rx="1"/>'],
+  ['bottom','Align bottom edges','<rect x="2" y="16.4" width="16" height="1.6"/><rect x="4.5" y="4" width="4" height="11" rx="1"/><rect x="11.5" y="8" width="4" height="7" rx="1"/>'],
+];
 /* ---------------- Spots panel ---------------- */
 function SpotsPanel({spots,setSpots,settings,setSettings,canAddHead,canRun,canJob,canLayer,onAddHead,onJobCorners,onLayerCorners,onGo,onRun}){
   const set=(i,p)=>setSpots(spots.map((q,j)=>j===i?{...q,...p}:q));

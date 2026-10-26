@@ -4,7 +4,11 @@
 function App(){
   const [settings,setSettingsRaw]=useServerSetting('machine','laserforge.settings',{...DEFAULTS},(v,cur)=>({...cur,...v}));
   const setSettings=p=>setSettingsRaw(s=>({...s,...p}));
-  const [objects,setObjectsRaw]=useState([]); const [selId,setSelId]=useState(null);
+  const [objects,setObjectsRaw]=useState([]);
+  // Selection: selIds in the order they were picked (the first is the reference for "align to first").
+  // selId is the one selected layer when exactly one is selected (its settings show in the panel).
+  const [selIds,setSelIds]=useState([]); const selId=selIds.length===1?selIds[0]:null;
+  const setSelId=id=>setSelIds(id==null?[]:[id]);
   // Undo history: every change to the layers goes through setObjects(fn,key). Changes with the same key
   // within a moment (dragging, typing in a field) merge into one step; key 'nohist' changes skip history.
   const hist=useRef({past:[],future:[],lastKey:null,lastAt:0});
@@ -16,7 +20,7 @@ function App(){
     return next; });
   const undo=()=>setObjectsRaw(prev=>{const h=hist.current; if(!h.past.length) return prev; h.future.push(prev); h.lastKey=null; return h.past.pop()});
   const redo=()=>setObjectsRaw(prev=>{const h=hist.current; if(!h.future.length) return prev; h.past.push(prev); h.lastKey=null; return h.future.pop()});
-  useEffect(()=>{ if(selId&&!objects.some(o=>o.id===selId)) setSelId(null) },[objects]);
+  useEffect(()=>{ setSelIds(ids=>{ const n=ids.filter(id=>objects.some(o=>o.id===id)); return n.length===ids.length?ids:n; }) },[objects]);
   const [connected,setConnected]=useState(false); const [status,setStatus]=useState(null);
   const [log,setLog]=useState([]); const [job,setJob]=useState(null); const [cmd,setCmd]=useState('');
   const [estimate,setEstimate]=useState(null);
@@ -44,6 +48,8 @@ function App(){
   const addLog=(t,c)=>setLog(l=>[...l.slice(-300),{text:t,cls:c,id:Math.random()}]);
 
   const sel=objects.find(o=>o.id===selId);
+  const selMany=selIds.map(id=>objects.find(o=>o.id===id)).filter(Boolean);
+  const toggleSel=id=>setSelIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);
   const burnable=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden);
   const [tool,setTool]=useState('select');
   const [fonts,setFonts]=useState(FONTS.map(f=>({key:f.key,name:f.name})));
@@ -52,12 +58,20 @@ function App(){
   useEffect(()=>{ if(!focusText) return; const t=setTimeout(()=>{ if(textRef.current){textRef.current.focus();textRef.current.select()} setFocusText(null) },0); return()=>clearTimeout(t) },[focusText]);
   const update=(id,p,key=`upd:${id}:${Object.keys(p).sort().join()}`)=>setObjects(os=>os.map(o=>o.id===id?{...o,...p}:o),key);
   const resize=(o,scale)=>update(o.id,{scale,...(settings.origin==='bottom-left'?{y:o.y+o.h0*o.scale-o.h0*scale}:{})});
-  const remove=id=>{setObjects(os=>os.filter(o=>o.id!==id)); setSelId(null)};
+  const remove=ids=>{ ids=[].concat(ids); setObjects(os=>os.filter(o=>!ids.includes(o.id))); setSelIds([]); };
+  // Move several layers by (dx,dy) from where they started (starts: id -> [x,y]); one undo step per drag.
+  const moveMany=(starts,dx,dy,key)=>setObjects(os=>os.map(o=>starts[o.id]?{...o,x:+(starts[o.id][0]+dx).toFixed(3),y:+(starts[o.id][1]+dy).toFixed(3)}:o),key);
+  const nudge=(dx,dy)=>{ const ids=selMany.filter(o=>!o.locked).map(o=>o.id); if(!ids.length) return;
+    setObjects(os=>os.map(o=>ids.includes(o.id)?{...o,x:+(o.x+dx).toFixed(3),y:+(o.y+dy).toFixed(3)}:o),'nudge:'+ids.join()); };
   useEffect(()=>{const k=e=>{ if(isTyping()) return;
-      if((e.key==='Delete'||e.key==='Backspace')&&selId){e.preventDefault();remove(selId);return}
+      if((e.key==='Delete'||e.key==='Backspace')&&selIds.length){e.preventDefault();remove(selIds);return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault(); setSelIds(objects.filter(o=>!o.hidden&&!o.locked).map(o=>o.id)); return}
+      if(e.key.startsWith('Arrow')&&selIds.length&&tool==='select'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){ e.preventDefault(); const d=e.shiftKey?10:1;
+        nudge(e.key==='ArrowLeft'?-d:e.key==='ArrowRight'?d:0, e.key==='ArrowUp'?-d:e.key==='ArrowDown'?d:0); return}
+      if(e.key==='Escape'&&tool==='select'&&selIds.length){ setSelIds([]); return }
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault(); e.shiftKey?redo():undo(); return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault(); redo(); return}
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selId){e.preventDefault();duplicate(selId);return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selIds.length){e.preventDefault();duplicate(selIds);return}
       if(e.ctrlKey||e.metaKey||e.altKey) return;
       const t=TOOLS.find(t=>t.key===e.key.toLowerCase()); if(t) setTool(t.id); };
     window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)});
@@ -118,8 +132,30 @@ function App(){
     const next=near>=0?tabs.filter((_,i)=>i!==near):[...tabs,{p:hit.idx,f:+hit.f.toFixed(5)}];
     update(o.id,{tabs:next,tabWidth:o.tabWidth??1,cutTabsAtEnd:o.cutTabsAtEnd??true}); setSelId(o.id);
     addLog(near>=0?`Removed a tab from ${o.name}`:`Added a tab to ${o.name} (${next.length} total)`,'sy'); };
-  const duplicate=id=>{ const o=objects.find(x=>x.id===id); if(!o) return;
-    const c={...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}; addObject(c); addLog(`Duplicated ${o.name}`,'sy'); };
+  const duplicate=ids=>{ const src=[].concat(ids).map(id=>objects.find(x=>x.id===id)).filter(Boolean); if(!src.length) return;
+    const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}));
+    setObjects(os=>[...os,...copies]); setSelIds(copies.map(c=>c.id));
+    addLog(src.length===1?`Duplicated ${src[0].name}`:`Duplicated ${src.length} layers`,'sy'); };
+  // ---- align and distribute (by each layer's bounding box on the bed) ----
+  const [alignTo,setAlignTo]=useState('selection');   // 'selection' | 'first' | 'bed'
+  const union=bs=>bs.reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
+  const alignSel=how=>{ const items=selMany; if(!items.length) return;
+    const B=new Map(items.map(o=>[o.id,objectBounds(o)]));
+    const ref=alignTo==='bed'||items.length===1?[0,0,settings.bedW,settings.bedH]:alignTo==='first'?B.get(items[0].id):union([...B.values()]);
+    const moves={};
+    for(const o of items){ if(o.locked||(alignTo==='first'&&items.length>1&&o===items[0])) continue;
+      const [x0,y0,x1,y1]=B.get(o.id); let dx=0,dy=0;
+      if(how==='left') dx=ref[0]-x0; else if(how==='right') dx=ref[2]-x1; else if(how==='hcenter') dx=(ref[0]+ref[2])/2-(x0+x1)/2;
+      else if(how==='top') dy=ref[1]-y0; else if(how==='bottom') dy=ref[3]-y1; else if(how==='vcenter') dy=(ref[1]+ref[3])/2-(y0+y1)/2;
+      if(dx||dy) moves[o.id]=[dx,dy]; }
+    setObjects(os=>os.map(o=>moves[o.id]?{...o,x:+(o.x+moves[o.id][0]).toFixed(3),y:+(o.y+moves[o.id][1]).toFixed(3)}:o)); };
+  // Equal gaps between neighbours; the outermost two stay put.
+  const distribute=axis=>{ const items=selMany.filter(o=>!o.locked); if(items.length<3) return;
+    const i0=axis==='h'?0:1, i1=axis==='h'?2:3, B=items.map(o=>({o,b:objectBounds(o)})).sort((p,q)=>p.b[i0]-q.b[i0]);
+    const span=B[B.length-1].b[i1]-B[0].b[i0], used=B.reduce((a,p)=>a+p.b[i1]-p.b[i0],0), gap=(span-used)/(B.length-1);
+    let at=B[0].b[i1]+gap; const moves={};
+    for(const p of B.slice(1,-1)){ moves[p.o.id]=at-p.b[i0]; at+=p.b[i1]-p.b[i0]+gap; }
+    setObjects(os=>os.map(o=>moves[o.id]!=null?{...o,[axis==='h'?'x':'y']:+((axis==='h'?o.x:o.y)+moves[o.id]).toFixed(3)}:o)); };
   const loadFontFile=async file=>{ try{ const f=await addFontFile(file);
       setFonts(fs=>fs.some(x=>x.key===f.key)?fs:[...fs,f]); if(sel?.kind==='text') editText(sel,{font:f.key}); addLog(`Loaded font ${f.name}`,'sy'); }
     catch(e){ fail(e) } };
@@ -469,16 +505,21 @@ function App(){
     </section>
   </aside>
 
-  <${BedCanvas} settings=${settings} objects=${objects} selId=${selId} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
+  <${BedCanvas} settings=${settings} objects=${objects} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
      tool=${tool} setTool=${setTool} onCreate=${createShape} onTab=${toggleTab} alignMarks=${alignMarks} onPick=${pickAlign}
      measure=${measure} setMeasure=${setMeasure} measureCard=${measureCard} onTransform=${transformLayer} onCurve=${editCurve}
-     onSelect=${setSelId} onMove=${(id,x,y,t)=>update(id,{x,y},`drag:${id}:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
+     onSelect=${setSelIds} onToggle=${toggleSel} onMove=${(starts,dx,dy,t)=>moveMany(starts,dx,dy,`drag:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
 
   <aside className="right">
     <section>
       <h3>Layers</h3>
       <div className="objlist">
-        ${objects.length?objects.map(o=>html`<div key=${o.id} className=${'obj'+(o.id===selId?' sel':'')+(o.hidden?' off':'')} onClick=${()=>setSelId(o.id)}>
+        ${objects.length?objects.map(o=>html`<div key=${o.id} className=${'obj'+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')}
+          title="Ctrl+click to add to the selection, Shift+click to select a range" onClick=${e=>{
+            if(e.ctrlKey||e.metaKey) toggleSel(o.id);
+            else if(e.shiftKey&&selIds.length){ const a=objects.findIndex(x=>x.id===selIds[selIds.length-1]),b=objects.findIndex(x=>x.id===o.id);
+              const range=objects.slice(Math.min(a,b),Math.max(a,b)+1).map(x=>x.id); setSelIds([...selIds,...range.filter(id=>!selIds.includes(id))]); }
+            else setSelId(o.id); }}>
           <button className="eye" title=${o.hidden?'Hidden: not shown and not burned. Click to show.':'Visible. Click to hide (hidden layers are not burned).'}
             onClick=${e=>{e.stopPropagation(); update(o.id,{hidden:!o.hidden},null)}} dangerouslySetInnerHTML=${{__html:o.hidden?EYE_OFF:EYE}}></button>
           <span className="sw" style=${{background:colorFor(o)}}></span><span className="nm">${o.name}</span>
@@ -487,7 +528,26 @@ function App(){
       </div>
     </section>
 
-    ${sel?html`<section key=${sel.id}>
+    ${selMany.length>1?html`<section className="multisel">
+      <h3>${selMany.length} layers selected</h3>
+      <div className="meta" style=${{marginBottom:8}}>${selMany.map(o=>o.name).join(', ')}</div>
+      <div className="cardh">Align</div>
+      <div className="seg mini" style=${{marginBottom:6}} title="What the layers line up with">
+        ${[['selection','Selection'],['first','First selected'],['bed','Bed']].map(([v,t])=>html`<button key=${v} className=${alignTo===v?'on':''} onClick=${()=>setAlignTo(v)}>${t}</button>`)}</div>
+      <div className="alignbar">${ALIGN_BTNS.map(([how,tip,svg])=>html`<button key=${how} title=${tip} onClick=${()=>alignSel(how)}
+          dangerouslySetInnerHTML=${{__html:`<svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor">${svg}</svg>`}}></button>`)}</div>
+      ${alignTo==='first'?html`<div className="meta" style=${{margin:'4px 0 0'}}>Lines up with ${selMany[0].name}, which stays put.</div>`:null}
+      <div className="cardh" style=${{marginTop:10}}>Distribute</div>
+      <div className="row">
+        <button className="grow" disabled=${selMany.length<3} title=${selMany.length<3?'Select 3 or more layers':'Equal gaps left to right; the outer two stay put'} onClick=${()=>distribute('h')}>↔ Horizontally</button>
+        <button className="grow" disabled=${selMany.length<3} title=${selMany.length<3?'Select 3 or more layers':'Equal gaps top to bottom; the outer two stay put'} onClick=${()=>distribute('v')}>↕ Vertically</button>
+      </div>
+      <div className="row" style=${{margin:'10px 0 4px'}}>
+        <button title="Duplicate (Ctrl+D)" className="grow" onClick=${()=>duplicate(selIds)}>Duplicate</button>
+        <button className="danger grow" onClick=${()=>remove(selIds)}>Delete</button>
+      </div>
+      <div className="meta">Drag any of them to move them all; arrow keys nudge 1 mm (Shift: 10 mm). Esc clears the selection.</div>
+    </section>`:sel?html`<section key=${sel.id}>
       <h3>${sel.name}</h3>
       ${sel.kind==='text'?html`<div className="textedit">
         <textarea ref=${textRef} rows="3" value=${sel.text} placeholder="Type your text" onChange=${e=>editText(sel,{text:e.target.value})}></textarea>
