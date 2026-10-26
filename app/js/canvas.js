@@ -13,8 +13,8 @@ const TOOLS=[
   {id:'tab',key:'b',tip:'Tabs (B): click a cut line to add a tab, click a tab to remove it',svg:'<path d="M3 10h5M12 10h5"/><path d="M8 7.5v5M12 7.5v5" stroke-width="2.4"/>'},
 ];
 const TOOL_HINT={
-  line:'Click to add points. Double-click or Enter to finish, click the first point to close. Shift snaps to 15°. Esc cancels.',
-  curve:'Click points along the outline; the line bends smoothly through them. Click the first point to close the shape (needed for clipping). Double-click or Enter finishes an open curve. Esc cancels.',
+  line:'Click to add points. Enter, Esc, right-click or double-click finishes an open line; click the first point to close a shape. Shift snaps to 15°.',
+  curve:'Click points along the outline; the line bends smoothly through them. Click the first point to close the shape (needed for clipping). Enter, Esc, right-click or double-click finishes an open curve.',
   rect:'Drag to draw a rectangle. Hold Shift for a square.',
   ellipse:'Drag to draw an ellipse. Hold Shift for a circle.',
   pen:'Drag to draw freehand.',
@@ -56,7 +56,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     if(pts.length>=2) onCreate('poly',{pts,closed:closed&&pts.length>=4});
     setDraft(null); };
   useEffect(()=>{ const k=e=>{ if(isTyping()) return;
-      if(e.key==='Escape'){ if(draft) setDraft(null); else setTool('select'); }
+      if(e.key==='Escape'){ if(isPoly(draft)&&draft.pts.length>=2) finishLine(false); else if(draft) setDraft(null); else setTool('select'); }
       else if(e.key==='Enter'&&isPoly(draft)){ e.preventDefault(); finishLine(false); } };
     window.addEventListener('keydown',k); return()=>window.removeEventListener('keydown',k); });
   useEffect(()=>{const ro=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height})); ro.observe(wrap.current); return()=>ro.disconnect()},[]);
@@ -114,9 +114,9 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
         catch(e){ctx.save();ctx.globalAlpha=.5;ctx.translate(X(T.cx),Y(T.cy));ctx.rotate(T.a);ctx.drawImage(o.img,-w*k/2,-h*k/2,w*k,h*k);ctx.restore()}
       } else {
         const col=o.maskOnly?'#b48cff':o.mode==='fill'?css('--fill'):css('--cut');
-        ctx.beginPath();
-        for(const p of o.paths){p.pts.forEach(([px,py],i)=>{const [bx,by]=T.f(px,py),sx=X(bx),sy=Y(by); i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)})}
-        if(o.mode==='fill'&&!o.maskOnly){ctx.fillStyle=col+'55';ctx.fill('evenodd')}
+        const trace=ps=>{ctx.beginPath(); for(const p of ps){p.pts.forEach(([px,py],i)=>{const [bx,by]=T.f(px,py),sx=X(bx),sy=Y(by); i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)})}};
+        if(o.mode==='fill'&&!o.maskOnly){ trace(o.paths.filter(p=>fillable(p,o.scale))); ctx.fillStyle=col+'55'; ctx.fill('evenodd'); }   // open lines aren't filled
+        trace(o.paths);
         if(o.maskOnly) ctx.setLineDash([6,4]); ctx.strokeStyle=col; ctx.lineWidth=o.maskOnly?1.6:1.2; ctx.stroke(); ctx.setLineDash([]);
       }
       if(hasTabs(o)){ const tm=layerTabs(o); ctx.save(); ctx.strokeStyle=css('--warn'); ctx.fillStyle=css('--warn'); ctx.lineCap='round';
@@ -201,6 +201,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     if(pointers.current.size>2) return;
     const [mx,my]=toMM(e);
     if(e.button===1||space.current){ e.preventDefault(); pan.current={x:e.clientX,y:e.clientY,px:zv.px,py:zv.py,moved:true}; return; }
+    if(e.button===2&&isPoly(draft)){ finishLine(false); return; }   // right-click finishes a line where it is
     if(tool!=='select'&&e.button!==0) return;
     if(tool==='rect'||tool==='ellipse'){ const p=[snap(mx),snap(my)]; setDraft({kind:tool,a:p,b:p}); cv.current.setPointerCapture(e.pointerId); return; }
     if(tool==='pen'){ setDraft({kind:'pen',pts:[[mx,my]]}); cv.current.setPointerCapture(e.pointerId); return; }
@@ -302,6 +303,11 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     <div className="tools">${TOOLS.map(t=>html`<button key=${t.id} className=${tool===t.id?'on':''} title=${t.tip} onClick=${()=>setTool(t.id)}>
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML=${{__html:t.svg}}></svg></button>`)}</div>
     ${measureCard}
+    ${isPoly(draft)?html`<div className="drawbar">
+      <span>${draft.pts.length} point${draft.pts.length===1?'':'s'}</span>
+      <button className="primary" disabled=${draft.pts.length<2} title="Keep it as an open line (Enter, Esc or right-click)" onClick=${()=>finishLine(false)}>Finish line</button>
+      <button disabled=${draft.pts.length<3} title="Join the last point back to the first" onClick=${()=>finishLine(true)}>Close shape</button>
+      <button title="Throw this line away" onClick=${()=>setDraft(null)}>Cancel</button></div>`:null}
     <div className="zoombar">
       <button title="Zoom out (−)" onClick=${()=>zoomCenter(0.8)}>−</button>
       <span className="zl" title="Scroll to zoom, drag empty space to pan">${Math.round(zv.z*100)}%</span>

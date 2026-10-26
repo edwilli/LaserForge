@@ -15,6 +15,7 @@ move or fire the Falcon. Run them after changing anything in `app/` or `laserfor
 | `specs/settings.spec.js` | Machine settings and spots are stored by the server and shared between browsers; settings from 0.21 (kept in the browser) move over; the settings API rejects bad values; the page shows the server's version. |
 | `specs/dxf.spec.js` | DXF import: every entity type, loose lines joined into closed shapes, an exact NURBS quarter circle, upside-down (mirrored) arcs, blocks, inches, R12 files with bulges, skipped text, and the import button. The files come from `fixtures/make_dxf.py`. |
 | `specs/multiselect.spec.js` | Selecting several layers (Ctrl+click, Ctrl+drag box, Shift+click range, Ctrl+A, Esc), moving them together (drag and arrow keys), align to the selection / first selected / bed, distribute with equal gaps, one-step undo, duplicate and delete. |
+| `specs/lines.spec.js` | The Line tool: Enter, Esc, right-click, double-click and the Finish line button all keep the line open; Close shape closes it; Esc with one point cancels; a Fill layer fills closed shapes and only traces open lines. |
 | `specs/project.spec.js` | Save a `.laserforge` project, reload, open it: same layers, same G-code; hidden layers aren't burned. |
 | `test_server.py` | Server checks without a browser: host-header check, `app/` and `vendor/` paths (nothing outside them), the version filled in, JSON-only POSTs, and the `--lan` access code (login page, cookie, wrong-code lockout, this computer never locked out). |
 

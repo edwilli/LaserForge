@@ -145,3 +145,5 @@ select.picker{max-width:200px}
 .nostart code{color:var(--text)}.nostart a{color:var(--accent)}
 .alignbar{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
 .alignbar button{display:flex;align-items:center;justify-content:center;padding:6px 0}
+.drawbar{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+.drawbar span{color:var(--muted);font-size:12px;margin-right:4px}

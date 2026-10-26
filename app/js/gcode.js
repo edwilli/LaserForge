@@ -45,6 +45,9 @@ function nearestOnPath(pts,[px,py]){
   return {...best,L:acc};
 }
 // Tab layout of a layer in its own (unscaled) units; null when it has no tabs or is not a cut layer.
+// Fill engraves the inside of closed shapes. An open line has no inside, so in a Fill layer it's traced
+// as a line instead. Ends within 0.5 mm count as closed (imported shapes often have a tiny gap).
+const fillable=(p,scale=1)=>p.closed||(p.pts.length>2&&Math.hypot(p.pts[0][0]-p.pts[p.pts.length-1][0],p.pts[0][1]-p.pts[p.pts.length-1][1])*scale<=0.5);
 const hasTabs=o=>o.type==='vector'&&o.mode==='line'&&o.tabs?.length>0;
 function layerTabs(o){
   if(!hasTabs(o)) return null; const w=(o.tabWidth??1)/o.scale;
@@ -160,11 +163,13 @@ function generateGcode(objects,s){
       } else if(o.type==='vector'){
         beginSeg(String(o.id),o.name,o.passes,o.name+passTag(pass),false);
         const S=SV(o.power);
-        const T=layerXf(o), polys=o.paths.map(p=>p.pts.map(([px,py])=>T.f(px,py)));
+        const T=layerXf(o), toB=p=>p.pts.map(([px,py])=>T.f(px,py));
+        const polys=o.paths.filter(p=>fillable(p,o.scale)).map(toB), open=o.paths.filter(p=>!fillable(p,o.scale)).map(toB);
         for(const row of scanFill(polys,Math.max(0.02,o.interval))){
           const Y=MY(row.y);
           for(const [a,b] of row.segs){ g0(a,Y); g1(b,Y,S,o.speed); }
         }
+        for(const pts of open){ g0(pts[0][0],MY(pts[0][1])); for(let i=1;i<pts.length;i++) g1(pts[i][0],MY(pts[i][1]),S,o.speed); }
         endSeg();
       } else {
         beginSeg(String(o.id),o.name,o.passes,o.name+passTag(pass),false);
