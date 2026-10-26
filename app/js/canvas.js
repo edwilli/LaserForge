@@ -287,6 +287,6 @@ function BedCanvas({settings,objects,selId,head,laserOn,spots,tool,setTool,onSel
       <button title="Fit the whole bed (0)" onClick=${fitBed}>Fit</button>
       <button title="Zoom to the selected layer" disabled=${!selObj} onClick=${()=>selObj&&zoomTo(objectBounds(selObj))}>Selection</button>
     </div>
-    <div className="hint">${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
+    <div className="hint">${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG, DXF or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
 }
 

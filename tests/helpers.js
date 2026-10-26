@@ -88,7 +88,7 @@ async function drawRect(page, x0, y0, x1, y1, { passes, speed } = {}) {
 
 /** Add an image from tests/fixtures and place it. */
 async function addImage(page, file, { width, x, y, resolution, speed } = {}) {
-  await page.setInputFiles('header input[accept=".svg,image/*"]', path.join(FIX, file));
+  await page.setInputFiles('header input[accept=".svg,.dxf,image/*"]', path.join(FIX, file));
   await page.waitForSelector('.refbox');
   if (width) await setField(page, 'Width', width);
   if (x !== undefined) await setField(page, 'X', x);

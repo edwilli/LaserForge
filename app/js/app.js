@@ -188,6 +188,12 @@ function App(){
       if(/svg/i.test(file.type)||/\.svg$/i.test(file.name)){
         const r=parseSVG(await file.text());
         o={id,type:'vector',name,...r,scale:1,x:10,y:10,mode:'line',speed:300,power:100,passes:1,interval:0.1};
+      } else if(/\.dxf$/i.test(file.name)){
+        const r=parseDXF(await file.text()); const {info}=r; delete r.info;
+        o={id,type:'vector',name,...r,scale:1,x:10,y:10,mode:'line',speed:300,power:100,passes:1,interval:0.1};
+        const closedN=r.paths.filter(p=>p.closed).length;
+        addLog(`${file.name}: ${r.paths.length} path${r.paths.length===1?'':'s'} (${closedN} closed), units ${info.units}.`+
+          (info.skipped.length?` Skipped: ${info.skipped.map(([k,n])=>`${n} ${k}`).join(', ')}.`:''),info.skipped.length?'er':'sy');
       } else if(file.type.startsWith('image/')){
         const src=await new Promise((res,rej)=>{const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>rej(new Error('Could not read that image')); fr.readAsDataURL(file)});
         const img=new Image();
@@ -388,8 +394,8 @@ function App(){
     <span className="hsep"></span>
     <button title="Undo (Ctrl+Z)" disabled=${!hist.current.past.length} onClick=${undo}>↶ Undo</button>
     <button title="Redo (Ctrl+Y)" disabled=${!hist.current.future.length} onClick=${redo}>↷ Redo</button>
-    <button onClick=${()=>fileRef.current.click()}>Import SVG / image</button>
-    <input ref=${fileRef} type="file" accept=".svg,image/*" multiple hidden onChange=${e=>{for(const f of e.target.files) importFile(f); e.target.value=''}}/>
+    <button onClick=${()=>fileRef.current.click()}>Import SVG / DXF / image</button>
+    <input ref=${fileRef} type="file" accept=".svg,.dxf,image/*" multiple hidden onChange=${e=>{for(const f of e.target.files) importFile(f); e.target.value=''}}/>
   </header>
 
   <aside>

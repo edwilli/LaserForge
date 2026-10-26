@@ -13,6 +13,7 @@ move or fire the Falcon. Run them after changing anything in `app/` or `laserfor
 | `specs/alarm.spec.js` | An `ALARM` mid-job stops the job: nothing more is sent, the log explains it, Start stays locked until you home. |
 | `specs/jobs.spec.js` | **Next shape** skips exactly the rest of the shape that's burning; a job survives the browser closing, and the reopened page can skip; **Save & stop for later** → power off → home → resume gives exactly the same moves as an uninterrupted run. |
 | `specs/settings.spec.js` | Machine settings and spots are stored by the server and shared between browsers; settings from 0.21 (kept in the browser) move over; the settings API rejects bad values; the page shows the server's version. |
+| `specs/dxf.spec.js` | DXF import: every entity type, loose lines joined into closed shapes, an exact NURBS quarter circle, upside-down (mirrored) arcs, blocks, inches, R12 files with bulges, skipped text, and the import button. The files come from `fixtures/make_dxf.py`. |
 | `specs/project.spec.js` | Save a `.laserforge` project, reload, open it: same layers, same G-code; hidden layers aren't burned. |
 | `test_server.py` | Server checks without a browser: host-header check, `app/` and `vendor/` paths (nothing outside them), the version filled in, JSON-only POSTs, and the `--lan` access code (login page, cookie, wrong-code lockout, this computer never locked out). |
 

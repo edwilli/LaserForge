@@ -56,7 +56,7 @@ encrypted. Don't expose the port to the internet.
 ## Features
 
 - **Design**: rectangles, ellipses, lines, polylines, freehand pen, text from bundled or your own
-  fonts, SVG import, images with Floyd–Steinberg / threshold / grayscale dithering, rotation,
+  fonts, SVG and DXF import, images with Floyd–Steinberg / threshold / grayscale dithering, rotation,
   resize handles, and spline outlines that clip an image to just the part you want engraved.
 - **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
   before cut), and **tabs** that hold parts in place until the end of the job.
@@ -76,6 +76,20 @@ encrypted. Don't expose the port to the internet.
 - **Console dashboard**: a read-only live view of the laser, job and head position in the terminal
   running the server.
 
+## DXF files
+
+**Import SVG / DXF / image** (or drag the file onto the bed) reads ASCII DXF files from CAD programs
+such as Fusion 360, AutoCAD, Inkscape or LightBurn, at their real size:
+
+- Lines, polylines (including rounded corners), circles, arcs, ellipses, splines, and blocks are
+  read. Lines and arcs that meet end to end are joined, so a shape drawn as separate lines becomes
+  one closed shape you can fill or clip with.
+- Units come from the file. Old R12 files don't say, so they're read as mm; if one comes in 25.4×
+  too small, it was drawn in inches.
+- Text, dimensions, hatches and 3D objects are skipped, and the log says what was skipped. Convert
+  text to curves (explode it) in the CAD program first.
+- Binary DXF isn't supported; save as ASCII DXF.
+
 ## Converting a LightBurn library
 
 ```bash
@@ -94,6 +108,7 @@ can import from the material library panel.
 | `app/style.css` | All the styles. |
 | `app/js/core.js` | React shortcuts, machine settings and small helpers. |
 | `app/js/shapes.js` | SVG import, image processing, toolpaths, drawing and text. |
+| `app/js/dxf.js` | DXF import. |
 | `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
 | `app/js/library.js` | The material library panel. |
 | `app/js/machine.js` | Talking to the laser through the server. |
