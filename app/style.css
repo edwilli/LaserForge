@@ -147,3 +147,9 @@ select.picker{max-width:200px}
 .alignbar button{display:flex;align-items:center;justify-content:center;padding:6px 0}
 .drawbar{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .drawbar span{color:var(--muted);font-size:12px;margin-right:4px}
+.previewbar{position:absolute;left:62px;right:250px;top:10px;max-width:760px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.previewbar .playb{width:38px;padding:5px 0}
+.previewbar .pvslider{accent-color:var(--accent);min-width:120px}
+.previewbar .pvtime{font-size:12px;color:var(--muted);white-space:nowrap}
+.previewbar .pvinfo{font-size:12px;color:var(--muted);gap:8px}
+.previewbar .pvinfo b{color:var(--text);font-weight:600}
