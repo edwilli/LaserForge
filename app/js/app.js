@@ -132,6 +132,39 @@ function App(){
     const next=near>=0?tabs.filter((_,i)=>i!==near):[...tabs,{p:hit.idx,f:+hit.f.toFixed(5)}];
     update(o.id,{tabs:next,tabWidth:o.tabWidth??1,cutTabsAtEnd:o.cutTabsAtEnd??true}); setSelId(o.id);
     addLog(near>=0?`Removed a tab from ${o.name}`:`Added a tab to ${o.name} (${next.length} total)`,'sy'); };
+  /* Split a vector layer: 'outlines' -> the outermost outlines (to cut) and everything inside them (to engrave);
+     'parts' -> one layer per outermost outline with everything inside it. Loose pieces that meet end to end
+     are joined first, so an outline drawn as several pieces still counts as one closed shape. */
+  const splitLayer=(o,how)=>{
+    if(objects.some(x=>x.clipId===o.id)){ addLog(`${o.name} is a clip shape for an image; unclip the image before splitting it.`,'er'); return; }
+    const joined=dxfJoin(o.paths.map(p=>({pts:p.pts.map(q=>q.slice()),closed:p.closed})),0.05/o.scale);
+    const parent=outermostOf(joined,o.scale);
+    const makeLayer=(paths,name,extra={})=>{   // a layer with some of o's paths, in exactly the same place on the bed
+      const id=nextId++;
+      if(!o.rot){ const n=normalizePaths(paths);
+        return {...o,...extra,id,name,kind:'path',paths:n.paths,w0:n.w0,h0:n.h0,x:+(o.x+n.minX*o.scale).toFixed(3),y:+(o.y+n.minY*o.scale).toFixed(3),tabs:undefined,presetId:extra.presetId??o.presetId}; }
+      const T=layerXf(o), n=normalizePaths(paths.map(p=>({closed:p.closed,pts:p.pts.map(([x,y])=>T.f(x,y))})));   // rotated: bake it in
+      return {...o,...extra,id,name,kind:'path',paths:n.paths,w0:n.w0,h0:n.h0,x:n.minX,y:n.minY,scale:1,rot:0,tabs:undefined}; };
+    let made;
+    if(how==='outlines'){
+      const outer=joined.filter((p,i)=>parent[i]===i&&fillable(p,o.scale)), inner=joined.filter((p,i)=>!(parent[i]===i&&fillable(p,o.scale)));
+      if(!outer.length){ addLog(`${o.name} has no closed outlines to separate. If its outline has gaps, close them in your design program.`,'er'); return; }
+      if(!inner.length){ addLog(`Everything in ${o.name} is already an outline; there's nothing inside them to separate.`,'er'); return; }
+      // details first in the list so they engrave before the outlines are cut
+      made=[makeLayer(inner,`${o.name} – details`),makeLayer(outer,`${o.name} – outlines`,{mode:'line'})];
+      addLog(`Split ${o.name} into ${outer.length} outline${outer.length===1?'':'s'} (to cut) and the details inside them (to engrave).`,'sy');
+    } else {
+      const groups=new Map(); joined.forEach((p,i)=>{ const r=parent[i]; if(!groups.has(r)) groups.set(r,[]); groups.get(r).push(p); });
+      if(groups.size<2){ addLog(`${o.name} is one part: nothing to break apart.`,'er'); return; }
+      // number the parts in reading order: rows top to bottom, then left to right
+      const parts=[...groups.values()].map(ps=>{ const n=normalizePaths(ps); return {ps,x:n.minX,y:n.minY,h:n.h0}; });
+      const rowH=Math.max(1e-6,parts.map(p=>p.h).sort((a,b)=>a-b)[Math.floor(parts.length/2)]/2);
+      parts.sort((a,b)=>Math.round(a.y/rowH)-Math.round(b.y/rowH)||a.x-b.x);
+      made=parts.map((p,k)=>makeLayer(p.ps,`${o.name} ${k+1}`));
+      addLog(`Broke ${o.name} into ${made.length} parts.`,'sy');
+    }
+    setObjects(os=>os.flatMap(x=>x.id===o.id?made:[x]));   // one undo step
+    setSelIds(made.map(m=>m.id)); };
   const duplicate=ids=>{ const src=[].concat(ids).map(id=>objects.find(x=>x.id===id)).filter(Boolean); if(!src.length) return;
     const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}));
     setObjects(os=>[...os,...copies]); setSelIds(copies.map(c=>c.id));
@@ -594,6 +627,10 @@ function App(){
         <button title="Duplicate (Ctrl+D)" onClick=${()=>duplicate(sel.id)}>Duplicate</button>
         <button className="danger" onClick=${()=>remove(sel.id)}>Delete</button>
       </div>
+      ${sel.type==='vector'&&sel.paths.length>1&&!['text','rect','ellipse'].includes(sel.kind)?html`<div className="row" style=${{margin:'-4px 0 10px'}}>
+        <button className="grow" title="Put the outermost outlines in their own layer (to cut), and everything inside them in another (to engrave)" onClick=${()=>splitLayer(sel,'outlines')}>Separate outlines</button>
+        <button className="grow" title="One layer per outline, with everything inside it, e.g. one per standee" onClick=${()=>splitLayer(sel,'parts')}>Break into parts</button>
+      </div>`:null}
       ${!sel.reference?html`
       <${Num} label="Speed" value=${sel.speed} step=${50} min=${1} unit="mm/m" onChange=${v=>update(sel.id,{speed:v})}/>
       <${Num} label="Power" value=${sel.power} step=${1} min=${0} max=${100} unit="%" onChange=${v=>update(sel.id,{power:v})}/>

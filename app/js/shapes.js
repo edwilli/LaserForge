@@ -42,7 +42,9 @@ function parseSVG(text){
       let total; try{total=el.getTotalLength()}catch(e){continue}
       if(!(total>0)) continue;
       const m=el.getCTM(); if(!m) continue;
-      const n=Math.min(200000,Math.max(2,Math.ceil(total/stepU))); const gap=1.05*total/n+1e-9;
+      // Samples are evenly spaced along the path, so a jump much longer than one step is a move to a new
+      // subpath (M). Chrome's sampling of curves isn't exactly even, so allow 3 steps or 0.25 mm.
+      const n=Math.min(200000,Math.max(2,Math.ceil(total/stepU))); const gap=Math.max(3*total/n,0.25/mmPerUnit);
       let cur=[],prev=null;
       const flush=()=>{if(cur.length>1) paths.push(cur); cur=[]};
       for(let i=0;i<=n;i++){

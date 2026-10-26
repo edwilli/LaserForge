@@ -48,6 +48,23 @@ function nearestOnPath(pts,[px,py]){
 // Fill engraves the inside of closed shapes. An open line has no inside, so in a Fill layer it's traced
 // as a line instead. Ends within 0.5 mm count as closed (imported shapes often have a tiny gap).
 const fillable=(p,scale=1)=>p.closed||(p.pts.length>2&&Math.hypot(p.pts[0][0]-p.pts[p.pts.length-1][0],p.pts[0][1]-p.pts[p.pts.length-1][1])*scale<=0.5);
+/* ---- Splitting a layer by what's inside what (e.g. an SVG of several standees imported as one layer) ---- */
+const polyArea=pts=>{ let a=0; for(let i=0,n=pts.length;i<n;i++){const [x1,y1]=pts[i],[x2,y2]=pts[(i+1)%n]; a+=x1*y2-x2*y1;} return Math.abs(a)/2; };
+function pointInPoly([x,y],pts){ let inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){ const [xi,yi]=pts[i],[xj,yj]=pts[j];
+    if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi) inside=!inside; }
+  return inside; }
+/* For each path, the index of the outermost closed path around it (itself if nothing is around it).
+   A path counts as inside another when most of a handful of its points are. */
+function outermostOf(paths,scale=1){
+  const closed=paths.map((p,i)=>({i,p,area:fillable(p,scale)?polyArea(p.pts):0})).filter(c=>c.area>0);
+  const inside=(p,c)=>{ const n=p.pts.length,k=Math.min(5,n),hits=[...Array(k)].filter((_,j)=>pointInPoly(p.pts[Math.floor(j*n/k)],c.p.pts)).length; return hits*2>k; };
+  const parent=paths.map((p,i)=>{ const myArea=fillable(p,scale)?polyArea(p.pts):0;
+    let best=-1,bestArea=-1;   // the biggest closed path that contains this one
+    for(const c of closed) if(c.i!==i&&c.area>myArea&&c.area>bestArea&&inside(p,c)){best=c.i;bestArea=c.area;}
+    return best<0?i:best; });
+  return parent;
+}
 const hasTabs=o=>o.type==='vector'&&o.mode==='line'&&o.tabs?.length>0;
 function layerTabs(o){
   if(!hasTabs(o)) return null; const w=(o.tabWidth??1)/o.scale;
