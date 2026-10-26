@@ -108,7 +108,8 @@ async function connectServer(page, sim) {
   await page.locator('input[list=lf-ports]').fill(sim.port);
   await page.evaluate(() => document.activeElement.blur());
   await page.click('button:has-text("Connect laser")');
-  await expect(page.locator('.log')).toContainText('GRBL is responding', { timeout: 10000 });
+  // the simulator can be slow to answer on a busy machine (once seen at just over 10 s): allow 20
+  await expect(page.locator('.log')).toContainText('GRBL is responding', { timeout: 20000 });
 }
 
 async function disconnect(page) {
