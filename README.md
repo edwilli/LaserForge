@@ -74,6 +74,9 @@ encrypted. Don't expose the port to the internet.
 - **Placement**: spot flashes to mark positions on the material, frame, two-point alignment to
   match the design to material that's already on the bed, a reference photo layer, and a measure
   tool to scale it.
+- **Preview**: draws the toolpaths the G-code really makes (not the design), brighter for more
+  power, with an optional travel overlay. Drag the slider through the job to see what burns when,
+  with the time at each point, or press Play (1× to 500×).
 - **Running jobs**: time-left estimate, pause/resume, **Next shape** to skip the rest of the
   shape that's burning, and **Save & stop for later**, which can be resumed after a power-off
   (it makes you home first so the rest lands in the right place).
@@ -117,6 +120,7 @@ can import from the material library panel.
 | `app/js/shapes.js` | SVG import, image processing, toolpaths, drawing and text. |
 | `app/js/dxf.js` | DXF import. |
 | `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
+| `app/js/preview.js` | Reading the G-code back into moves and drawing the preview. |
 | `app/js/library.js` | The material library panel. |
 | `app/js/machine.js` | Talking to the laser through the server. |
 | `app/js/panels.js` | Small inputs and the Spots and Alignment panels. |

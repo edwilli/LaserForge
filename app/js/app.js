@@ -1,5 +1,26 @@
 /* LaserForge: The main App component, and starting the page.
    Loaded as a plain script by index.html (in order); top-level names are shared between the files. */
+/* ---------------- Preview controls ---------------- */
+function PreviewBar({pv,setPv}){
+  const d=pv.data, layer=pvLayerAt(d,pv.t), set=p=>setPv(o=>o&&{...o,...p});
+  const play=()=>set({playing:!pv.playing,t:!pv.playing&&pv.t>=d.total-1e-6?0:pv.t});
+  return html`<div className="previewbar" onPointerDown=${e=>e.stopPropagation()}>
+    <div className="row" style=${{margin:0,alignItems:'center'}}>
+      <button className="primary playb" title=${pv.playing?'Pause':'Play'} onClick=${play}>${pv.playing?'❚❚':'▶'}</button>
+      <input type="range" className="grow pvslider" min="0" max=${d.total} step=${d.total/2000||1} value=${pv.t} aria-label="Time in the job"
+        onInput=${e=>set({t:+e.target.value,playing:false})} onChange=${e=>set({t:+e.target.value,playing:false})}/>
+      <span className="mono pvtime">${fmtTime(pv.t)} / ${fmtTime(d.total)}</span>
+    </div>
+    <div className="row pvinfo" style=${{margin:'6px 0 0',alignItems:'center'}}>
+      <span className="grow">${layer?html`<b>${layer.name}</b>`:'Start'} · burning ${fmtTime(d.burnSec)} · travel ${(d.travelMM/1000).toFixed(d.travelMM<10000?2:1)} m</span>
+      <select value=${pv.speed} onChange=${e=>set({speed:+e.target.value})} title="Playback speed">
+        ${[1,5,20,100,500].map(v=>html`<option key=${v} value=${v}>${v}×</option>`)}</select>
+      <label className="check" style=${{margin:0}}><input type="checkbox" checked=${pv.travel} onChange=${e=>set({travel:e.target.checked})}/> Travel</label>
+      <button title="Close the preview (Esc)" onClick=${()=>setPv(null)}>✕</button>
+    </div>
+  </div>`;
+}
+
 /* ---------------- App ---------------- */
 function App(){
   const [settings,setSettingsRaw]=useServerSetting('machine','laserforge.settings',{...DEFAULTS},(v,cur)=>({...cur,...v}));
@@ -24,6 +45,8 @@ function App(){
   const [connected,setConnected]=useState(false); const [status,setStatus]=useState(null);
   const [log,setLog]=useState([]); const [job,setJob]=useState(null); const [cmd,setCmd]=useState('');
   const [estimate,setEstimate]=useState(null);
+  // Preview: the toolpaths the G-code really makes. {data, t (seconds), playing, speed, travel}
+  const [pv,setPv]=useState(null);
   const [presets,setPresets]=useState([]);
   const logRef=useRef(); const fileRef=useRef();
   useEffect(()=>{store.init().then(setPresets).catch(e=>addLog('Could not load the material library: '+e.message,'er'))},[]);
@@ -44,7 +67,12 @@ function App(){
   useEffect(()=>{ refreshPorts(); },[]);
   useEffect(()=>{if(logRef.current) logRef.current.scrollTop=1e9},[log]);
   useEffect(()=>{const t=setInterval(()=>{if(grbl.job) setJob({...grbl.job,paused:grbl.paused})},250);return()=>clearInterval(t)},[]);
-  useEffect(()=>{setEstimate(null)},[objects,settings]);
+  useEffect(()=>{setEstimate(null); setPv(null)},[objects,settings]);   // any change makes the preview out of date
+  useEffect(()=>{ if(!pv?.playing) return; let last=performance.now(), raf;
+    const step=now=>{ const dt=(now-last)/1000; last=now;
+      setPv(p=>{ if(!p||!p.playing) return p; const t=Math.min(p.data.total,p.t+dt*p.speed); return {...p,t,playing:t<p.data.total}; });
+      raf=requestAnimationFrame(step); };
+    raf=requestAnimationFrame(step); return()=>cancelAnimationFrame(raf); },[pv?.playing]);
   const addLog=(t,c)=>setLog(l=>[...l.slice(-300),{text:t,cls:c,id:Math.random()}]);
 
   const sel=objects.find(o=>o.id===selId);
@@ -68,6 +96,7 @@ function App(){
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault(); setSelIds(objects.filter(o=>!o.hidden&&!o.locked).map(o=>o.id)); return}
       if(e.key.startsWith('Arrow')&&selIds.length&&tool==='select'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){ e.preventDefault(); const d=e.shiftKey?10:1;
         nudge(e.key==='ArrowLeft'?-d:e.key==='ArrowRight'?d:0, e.key==='ArrowUp'?-d:e.key==='ArrowDown'?d:0); return}
+      if(e.key==='Escape'&&pv){ setPv(null); return }
       if(e.key==='Escape'&&tool==='select'&&selIds.length){ setSelIds([]); return }
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault(); e.shiftKey?redo():undo(); return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault(); redo(); return}
@@ -284,6 +313,9 @@ function App(){
   const jog=(dx,dy)=>{const up=settings.origin==='bottom-left'?1:-1; send(`$J=G91 G21 X${f3(dx*settings.jogStep)} Y${f3(dy*settings.jogStep*up)} F${settings.jogSpeed}`)};
 
   const build=()=>{try{const r=generateGcode(objects,settings);setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
+  const openPreview=()=>{ const r=build(); if(!r) return; const data=buildPreview(r,settings);
+    if(!data.n){ addLog('Nothing to preview: the job has no moves.','er'); return; }
+    setTool('select'); setPv({data,t:data.total,playing:false,speed:20,travel:false}); };
   const saveGcode=()=>{const r=build(); if(!r) return;
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.gcode],{type:'text/plain'}));
     a.download=(objects[0]?.name||'job')+'.gcode'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
@@ -538,7 +570,7 @@ function App(){
     </section>
   </aside>
 
-  <${BedCanvas} settings=${settings} objects=${objects} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
+  <${BedCanvas} preview=${pv} previewBar=${pv?html`<${PreviewBar} pv=${pv} setPv=${setPv}/>`:null} settings=${settings} objects=${objects} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
      tool=${tool} setTool=${setTool} onCreate=${createShape} onTab=${toggleTab} alignMarks=${alignMarks} onPick=${pickAlign}
      measure=${measure} setMeasure=${setMeasure} measureCard=${measureCard} onTransform=${transformLayer} onCurve=${editCurve}
      onSelect=${setSelIds} onToggle=${toggleSel} onMove=${(starts,dx,dy,t)=>moveMany(starts,dx,dy,`drag:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
@@ -683,6 +715,8 @@ function App(){
         <button className="grow" disabled=${!burnable.length} onClick=${build}>Estimate</button>
         <button className="grow" disabled=${!burnable.length} onClick=${saveGcode}>Save G-code</button>
       </div>
+      <button style=${{width:'100%',marginTop:6}} className=${pv?'on':''} disabled=${!burnable.length} title="Show the toolpaths the G-code really makes, in order, before you burn"
+        onClick=${()=>pv?setPv(null):openPreview()}>${pv?'Close preview':'▶ Preview toolpaths'}</button>
       ${estimate?html`<div className="meta" style=${{marginTop:6}}>${estimate.lines.toLocaleString()} lines · about ${fmtTime(estimate.seconds)}</div>`:null}
       <div className="row" style=${{marginTop:10}}>
         <div className="framegrp">

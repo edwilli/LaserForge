@@ -24,7 +24,7 @@ const TOOL_HINT={
   pickA:'Click point A on the design, e.g. the blade tip. Zoom in for accuracy.',
   pickB:'Click point B on the design, e.g. the heel. Pick it far from A for the best rotation.',
 };
-function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setTool,onSelect,onToggle,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve}){
+function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setTool,onSelect,onToggle,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve,preview,previewBar}){
   const cdrag=useRef(null);
   const selCurve=()=>{const o=objects.find(x=>x.id===selId); return o&&o.kind==='curve'&&!o.locked&&!o.hidden&&tool==='select'?o:null};
   const ctrlAt=(sx,sy)=>{ const o=selCurve(); if(!o) return -1; const T=layerXf(o);
@@ -105,6 +105,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     ctx.strokeStyle='#3a414c'; ctx.strokeRect(X(0)+.5,Y(0)+.5,W*k,H*k);
     const oyMM=settings.origin==='bottom-left'?H:0; ctx.fillStyle=css('--accent'); ctx.beginPath(); ctx.arc(X(0),Y(oyMM),4,0,Math.PI*2); ctx.fill();
     const shown=objects.filter(o=>!o.hidden), drawOrder=[...shown.filter(o=>o.reference),...shown.filter(o=>!o.reference)];
+    if(preview) ctx.globalAlpha=0.22;   // previewing: the design fades back, the toolpaths go on top
     for(const o of drawOrder){
       const T=layerXf(o),w=T.w,h=T.h;
       if(o.type==='image'){
@@ -134,6 +135,8 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
           for(const [hx,hy] of hd.corners){ctx.fillRect(X(hx)-4.5,Y(hy)-4.5,9,9);ctx.strokeRect(X(hx)-4.5,Y(hy)-4.5,9,9)}
           ctx.beginPath(); ctx.arc(X(hd.knob[0]),Y(hd.knob[1]),5.5,0,Math.PI*2); ctx.fill(); ctx.stroke(); } }
     }
+    ctx.globalAlpha=1;
+    if(preview) drawPreview(ctx,preview.data,preview.t,view,{travel:preview.travel,burnWidth:0.1});
     if(boxRect){ const [ax,ay]=boxRect.a,[bx,by]=boxRect.b; ctx.save(); ctx.fillStyle='rgba(255,122,26,.08)'; ctx.strokeStyle=css('--accent'); ctx.setLineDash([4,3]); ctx.lineWidth=1;
       ctx.fillRect(X(Math.min(ax,bx)),Y(Math.min(ay,by)),Math.abs(bx-ax)*k,Math.abs(by-ay)*k); ctx.strokeRect(X(Math.min(ax,bx))+.5,Y(Math.min(ay,by))+.5,Math.abs(bx-ax)*k,Math.abs(by-ay)*k); ctx.restore(); }
     if(xf.current&&xfLabel){ ctx.save(); ctx.font='bold 12px system-ui'; const tw=ctx.measureText(xfLabel.text).width;
@@ -303,6 +306,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     <div className="tools">${TOOLS.map(t=>html`<button key=${t.id} className=${tool===t.id?'on':''} title=${t.tip} onClick=${()=>setTool(t.id)}>
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML=${{__html:t.svg}}></svg></button>`)}</div>
     ${measureCard}
+    ${previewBar}
     ${isPoly(draft)?html`<div className="drawbar">
       <span>${draft.pts.length} point${draft.pts.length===1?'':'s'}</span>
       <button className="primary" disabled=${draft.pts.length<2} title="Keep it as an open line (Enter, Esc or right-click)" onClick=${()=>finishLine(false)}>Finish line</button>
@@ -315,6 +319,6 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
       <button title="Fit the whole bed (0)" onClick=${fitBed}>Fit</button>
       <button title="Zoom to the selection" disabled=${!selBounds} onClick=${()=>selBounds&&zoomTo(selBounds)}>Selection</button>
     </div>
-    <div className="hint">${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Ctrl+click or Ctrl+drag selects several layers. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG, DXF or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
+    <div className="hint" hidden=${!!preview}>${TOOL_HINT[tool]||(objects.length?'Drag a layer to move it, drag empty space to pan, scroll to zoom. Ctrl+click or Ctrl+drag selects several layers. Arrow keys nudge, Delete removes, Ctrl+D duplicates, Shift+click adds a spot.':'Import an SVG, DXF or image, or draw with the tools at top left. You can also drop a file here.')}</div></div>`;
 }
 
