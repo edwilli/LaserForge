@@ -62,6 +62,9 @@ encrypted. Don't expose the port to the internet.
   list, or Ctrl+A. Drag, nudge with the arrow keys, duplicate or delete them together, **align**
   them (left, centre, right, top, middle, bottom; to the selection, the first one picked, or the
   bed) and **distribute** them with equal gaps.
+- **Splitting an imported design**: when an SVG or DXF of several parts comes in as one layer,
+  **Separate outlines** puts the outermost outlines in one layer (to cut) and everything inside
+  them in another (to engrave); **Break into parts** makes one layer per part (e.g. per standee).
 - **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
   before cut), and **tabs** that hold parts in place until the end of the job.
 - **Material library**: presets by material › thickness › name, stored in SQLite; import from a
