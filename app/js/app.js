@@ -614,6 +614,8 @@ function App(){
           <button disabled=${!sel.tabs?.length} onClick=${()=>update(sel.id,{tabs:[]})}>Clear</button>
         </div>
       </div>`:null}
+      ${sel.type==='vector'&&sel.mode==='fill'&&sel.paths.some(p=>!fillable(p,sel.scale))?html`<div className="meta" style=${{margin:'0 0 6px'}}>
+        ${sel.paths.every(p=>!fillable(p,sel.scale))?'This is an open line, so there is nothing to fill: it will be traced as a line.':'Open lines in this layer are traced, not filled; only closed shapes are filled.'}</div>`:null}
       ${sel.type==='vector'&&sel.mode==='fill'?html`<${Num} label="Line interval" value=${sel.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>update(sel.id,{interval:v})}/>`:null}
       ${sel.type==='image'&&!sel.reference?html`
         <div className="clipbox">
