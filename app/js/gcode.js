@@ -57,13 +57,37 @@ function pointInPoly([x,y],pts){ let inside=false;
 /* For each path, the index of the outermost closed path around it (itself if nothing is around it).
    A path counts as inside another when most of a handful of its points are. */
 function outermostOf(paths,scale=1){
-  const closed=paths.map((p,i)=>({i,p,area:fillable(p,scale)?polyArea(p.pts):0})).filter(c=>c.area>0);
+  const boxes=paths.map(p=>bbox(p.pts));
+  const closed=paths.map((p,i)=>({i,p,bb:boxes[i],area:fillable(p,scale)?polyArea(p.pts):0})).filter(c=>c.area>0);
   const inside=(p,c)=>{ const n=p.pts.length,k=Math.min(5,n),hits=[...Array(k)].filter((_,j)=>pointInPoly(p.pts[Math.floor(j*n/k)],c.p.pts)).length; return hits*2>k; };
+  const within=(a,b)=>a[0]>=b[0]-1e-6&&a[1]>=b[1]-1e-6&&a[2]<=b[2]+1e-6&&a[3]<=b[3]+1e-6;   // quick box test first
   const parent=paths.map((p,i)=>{ const myArea=fillable(p,scale)?polyArea(p.pts):0;
     let best=-1,bestArea=-1;   // the biggest closed path that contains this one
-    for(const c of closed) if(c.i!==i&&c.area>myArea&&c.area>bestArea&&inside(p,c)){best=c.i;bestArea=c.area;}
+    for(const c of closed) if(c.i!==i&&c.area>myArea&&c.area>bestArea&&within(boxes[i],c.bb)&&inside(p,c)){best=c.i;bestArea=c.area;}
     return best<0?i:best; });
   return parent;
+}
+/* Fill: closed polygons (bed mm) grouped into separate shapes. A shape and everything inside it (holes,
+   islands in holes) is one group; groups whose boxes overlap are merged, so overlapping shapes keep the
+   even-odd result they always had and the burned area is exactly the same as filling everything at once. */
+function fillGroups(polys){
+  if(polys.length<2) return polys.length?[polys]:[];
+  const paths=polys.map(pts=>({pts,closed:true})), top=outermostOf(paths), root=new Map();
+  polys.forEach((p,i)=>{ const r=top[i]; if(!root.has(r)) root.set(r,[]); root.get(r).push(i); });
+  let groups=[...root.values()].map(ix=>({ix,bb:bbox(ix.flatMap(i=>polys[i]))}));
+  const hit=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+  for(let merged=true;merged;){ merged=false;
+    outer: for(let i=0;i<groups.length;i++) for(let j=i+1;j<groups.length;j++) if(hit(groups[i].bb,groups[j].bb)){
+      const ix=[...groups[i].ix,...groups[j].ix]; groups[i]={ix,bb:bbox(ix.flatMap(n=>polys[n]))}; groups.splice(j,1); merged=true; break outer; } }
+  return groups.map(g=>g.ix.map(i=>polys[i]));
+}
+/* The four ways to run a shape's scan rows (top or bottom first, left or right first), each as a list of
+   [fromX, toX, y] in burn order, so the job can start each shape from the corner nearest the head. */
+function fillPlans(rows){
+  const flat=rs=>rs.flatMap(r=>r.segs.map(([a,b])=>[a,b,r.y]));
+  const flipRow=r=>({y:r.y,segs:r.segs.slice().reverse().map(([a,b])=>[b,a])});
+  const down=rows, up=rows.slice().reverse();
+  return [flat(down),flat(down.map(flipRow)),flat(up),flat(up.map(flipRow))];
 }
 const hasTabs=o=>o.type==='vector'&&o.mode==='line'&&o.tabs?.length>0;
 function layerTabs(o){
@@ -178,16 +202,26 @@ function generateGcode(objects,s){
           const nm=`${o.name}${o.paths.length>1?` part ${idx+1}`:''}`; beginSeg(`${o.id}:${idx}`,nm,o.passes,nm+passTag(pass),true);
           g0(pts[0][0],pts[0][1]); for(let i=1;i<pts.length;i++) g1(pts[i][0],pts[i][1],S,o.speed); endSeg(); }
       } else if(o.type==='vector'){
-        beginSeg(String(o.id),o.name,o.passes,o.name+passTag(pass),false);
-        const S=SV(o.power);
+        // Each separate shape (with its holes) is filled on its own, nearest first, so the head doesn't
+        // sweep across the gaps between shapes on every row. Each one is a "shape" for Next shape.
+        const S=SV(o.power), iv=Math.max(0.02,o.interval);
         const T=layerXf(o), toB=p=>p.pts.map(([px,py])=>T.f(px,py));
-        const polys=o.paths.filter(p=>fillable(p,o.scale)).map(toB), open=o.paths.filter(p=>!fillable(p,o.scale)).map(toB);
-        for(const row of scanFill(polys,Math.max(0.02,o.interval))){
-          const Y=MY(row.y);
-          for(const [a,b] of row.segs){ g0(a,Y); g1(b,Y,S,o.speed); }
-        }
-        for(const pts of open){ g0(pts[0][0],MY(pts[0][1])); for(let i=1;i<pts.length;i++) g1(pts[i][0],MY(pts[i][1]),S,o.speed); }
-        endSeg();
+        const groups=fillGroups(o.paths.filter(p=>fillable(p,o.scale)).map(toB));
+        const open=o.paths.filter(p=>!fillable(p,o.scale)).map(toB);
+        const plans=groups.map(g=>fillPlans(scanFill(g,iv))).filter(v=>v[0].length);
+        const many=plans.length+(open.length?1:0)>1;
+        for(let k=0;plans.length;k++){
+          // the shape whose nearest starting corner is closest to the head, started from that corner
+          const here=[x,MY(y)]; let best=null;
+          plans.forEach((vs,gi)=>vs.forEach(v=>{const d=Math.hypot(v[0][0]-here[0],v[0][2]-here[1]); if(!best||d<best.d) best={d,gi,v};}));
+          plans.splice(best.gi,1);
+          const nm=many?`${o.name} shape ${k+1}`:o.name; beginSeg(`${o.id}:f${k}`,nm,o.passes,nm+passTag(pass),false);
+          for(const [a,b,yy] of best.v){ g0(a,MY(yy)); g1(b,MY(yy),S,o.speed); }
+          endSeg(); }
+        if(open.length){ const nm=many?`${o.name} lines`:o.name; beginSeg(`${o.id}:open`,nm,o.passes,nm+passTag(pass),false);
+          for(const {pts} of orderPaths(open.map((pts,idx)=>({idx,closed:false,pts:pts.map(([px,py])=>[px,MY(py)])})),x,y)){
+            g0(pts[0][0],pts[0][1]); for(let i=1;i<pts.length;i++) g1(pts[i][0],pts[i][1],S,o.speed); }
+          endSeg(); }
       } else {
         beginSeg(String(o.id),o.name,o.passes,o.name+passTag(pass),false);
         const R=getRaster(o,clipOf(o)),px=1/o.lpmm,ov=Math.max(0,s.overscan),minP=Math.min(o.minPower||0,o.power),[ox,oy]=objectBounds(o);

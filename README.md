@@ -65,6 +65,9 @@ encrypted. Don't expose the port to the internet.
 - **Splitting an imported design**: when an SVG or DXF of several parts comes in as one layer,
   **Separate outlines** puts the outermost outlines in one layer (to cut) and everything inside
   them in another (to engrave); **Break into parts** makes one layer per part (e.g. per standee).
+- **Fill** engraves each separate shape on its own, nearest first and from its nearest corner, so the
+  head doesn't sweep across the gaps between shapes on every row (overlapping shapes stay together,
+  so what burns is unchanged). **Next shape** skips one filled shape at a time.
 - **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
   before cut), and **tabs** that hold parts in place until the end of the job.
 - **Material library**: presets by material › thickness › name, stored in SQLite; import from a
