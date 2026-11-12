@@ -68,6 +68,11 @@ encrypted. Don't expose the port to the internet.
 - **Fill** engraves each separate shape on its own, nearest first and from its nearest corner, so the
   head doesn't sweep across the gaps between shapes on every row (overlapping shapes stay together,
   so what burns is unchanged). **Next shape** skips one filled shape at a time.
+- **Saya maker**: select a closed blade outline and click **Make saya**. It makes the top, the
+  U-shaped middle spacer (open at the mouth) and the bottom as cut layers: the cavity is the blade
+  plus a clearance, swept toward the mouth so the blade always slides out (a choil can't trap it), and
+  the outside is the cavity plus a wall, following the blade or as a rectangle. The outline is hidden
+  so it isn't burned.
 - **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
   before cut), and **tabs** that hold parts in place until the end of the job.
 - **Material library**: presets by material › thickness › name, stored in SQLite; import from a
@@ -123,6 +128,7 @@ can import from the material library panel.
 | `app/js/shapes.js` | SVG import, image processing, toolpaths, drawing and text. |
 | `app/js/dxf.js` | DXF import. |
 | `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
+| `app/js/saya.js` | The saya maker's geometry (offsets and booleans with Clipper). |
 | `app/js/preview.js` | Reading the G-code back into moves and drawing the preview. |
 | `app/js/library.js` | The material library panel. |
 | `app/js/machine.js` | Talking to the laser through the server. |
@@ -153,4 +159,4 @@ These are next to the server (or in `--data`) and are not part of the repo:
 
 LaserForge is MIT licensed (see `LICENSE`). The bundled libraries in `vendor/` keep their own
 licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), and the fonts from
-Fontsource (SIL Open Font License 1.1).
+Fontsource (SIL Open Font License 1.1), and Clipper (Boost Software License 1.0).

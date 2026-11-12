@@ -194,6 +194,32 @@ function App(){
     }
     setObjects(os=>os.flatMap(x=>x.id===o.id?made:[x]));   // one undo step
     setSelIds(made.map(m=>m.id)); };
+  /* Saya: top, middle (spacer) and bottom cut layers from a blade outline. The middle piece goes where the
+     blade is; top and bottom go either side of it. The outline itself is hidden so it isn't burned. */
+  const [sayaFor,setSayaFor]=useState(null);   // id of the layer whose saya form is open
+  const [sayaOpt,setSayaOptRaw]=useState(()=>({...SAYA_DEFAULTS,...loadJSON('laserforge.saya',{})}));
+  const setSayaOpt=p=>setSayaOptRaw(o=>{ const n={...o,...p}; saveJSON('laserforge.saya',n); return n; });
+  const bladeOf=o=>{ const T=layerXf(o); const closed=o.paths.filter(p=>fillable(p,o.scale)).map(p=>p.pts.map(([x,y])=>T.f(x,y)));
+    return closed.sort((a,b)=>polyArea(b)-polyArea(a))[0]||null; };
+  const openSaya=o=>{ const b=bladeOf(o); if(!b){ addLog(`${o.name} isn't a closed outline: click the first point to close it, then try again.`,'er'); return; }
+    setSayaOpt({mouth:guessMouth(b)}); setSayaFor(o.id); };
+  const createSaya=o=>{
+    const blade=bladeOf(o); if(!blade) return;
+    let r; try{ r=makeSaya(blade,sayaOpt); }catch(e){ return fail(e); }
+    if(!r.outer.length||!r.middle.length) return fail(new Error('Could not make a saya from this outline.'));
+    const [ox0,oy0,ox1,oy1]=bbox(r.outer.flat()), across=sayaOpt.mouth==='left'||sayaOpt.mouth==='right';
+    const step=(across?oy1-oy0:ox1-ox0)+sayaOpt.gap;   // pieces sit side by side, across the blade
+    const layer=(name,polys,k)=>{ const n=normalizePaths(polys.map(pts=>({pts,closed:true})));
+      return {id:nextId++,type:'vector',kind:'path',name,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC,
+        x:+(n.minX+(across?0:k*step)).toFixed(3),y:+(n.minY+(across?k*step:0)).toFixed(3)}; };
+    let made=[layer('Saya top',r.outer,-1),layer('Saya middle',r.middle,0),layer('Saya bottom',r.outer,1)];
+    const lo=Math.min(...made.map(m=>across?m.y:m.x));   // keep it on the bed
+    if(lo<0) made=made.map(m=>across?{...m,y:+(m.y-lo+2).toFixed(3)}:{...m,x:+(m.x-lo+2).toFixed(3)});
+    setObjects(os=>[...os.map(x=>x.id===o.id?{...x,hidden:true}:x),...made]);   // one undo step
+    setSelIds(made.map(m=>m.id)); setSayaFor(null);
+    const hi=Math.max(...made.map(m=>across?m.y+m.h0:m.x+m.w0)), lim=across?settings.bedH:settings.bedW;
+    addLog(`Made a saya from ${o.name}: top, middle and bottom (${(ox1-ox0).toFixed(1)} × ${(oy1-oy0).toFixed(1)} mm). ${o.name} is hidden so it isn't burned.`+
+      (hi>lim?' Some of it is off the bed: move it before burning.':''),hi>lim?'er':'sy'); };
   const duplicate=ids=>{ const src=[].concat(ids).map(id=>objects.find(x=>x.id===id)).filter(Boolean); if(!src.length) return;
     const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}));
     setObjects(os=>[...os,...copies]); setSelIds(copies.map(c=>c.id));
@@ -659,6 +685,21 @@ function App(){
         <button title="Duplicate (Ctrl+D)" onClick=${()=>duplicate(sel.id)}>Duplicate</button>
         <button className="danger" onClick=${()=>remove(sel.id)}>Delete</button>
       </div>
+      ${sel.type==='vector'&&!sel.maskOnly?(sayaFor===sel.id?html`<div className="sayabox">
+        <div className="cardh">Make a saya</div>
+        <div className="meta" style=${{margin:'0 0 6px'}}>From this blade outline: a top, a U-shaped middle and a bottom, all to cut.</div>
+        <div className="lbl">Handle side (the mouth)</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['left','Left'],['right','Right'],['top','Top'],['bottom','Bottom']].map(([v,t])=>html`<button key=${v} className=${sayaOpt.mouth===v?'on':''} onClick=${()=>setSayaOpt({mouth:v})}>${t}</button>`)}</div>
+        <div>
+          <${Num} label="Wall" unit="mm" step=${0.5} min=${1} value=${sayaOpt.wall} onChange=${v=>setSayaOpt({wall:v})}/>
+          <${Num} label="Clearance" unit="mm" step=${0.1} min=${0} value=${sayaOpt.clearance} onChange=${v=>setSayaOpt({clearance:v})}/>
+          <${Num} label="Past the heel" unit="mm" step=${1} min=${0} value=${sayaOpt.extend} onChange=${v=>setSayaOpt({extend:v})}/>
+          <${Num} label="Gap between" unit="mm" step=${1} min=${0} value=${sayaOpt.gap} onChange=${v=>setSayaOpt({gap:v})}/>
+        </div>
+        <div className="lbl">Outside shape</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['follow','Follow the blade'],['rect','Rectangle']].map(([v,t])=>html`<button key=${v} className=${sayaOpt.shape===v?'on':''} onClick=${()=>setSayaOpt({shape:v})}>${t}</button>`)}</div>
+        <div className="row"><button className="primary grow" onClick=${()=>createSaya(sel)}>Create saya layers</button><button onClick=${()=>setSayaFor(null)}>Cancel</button></div>
+      </div>`:html`<button style=${{width:'100%',margin:'-4px 0 10px'}} title="Make the top, middle and bottom layers of a sheath from this blade outline" onClick=${()=>openSaya(sel)}>🗡 Make saya…</button>`):null}
       ${sel.type==='vector'&&sel.paths.length>1&&!['text','rect','ellipse'].includes(sel.kind)?html`<div className="row" style=${{margin:'-4px 0 10px'}}>
         <button className="grow" title="Put the outermost outlines in their own layer (to cut), and everything inside them in another (to engrave)" onClick=${()=>splitLayer(sel,'outlines')}>Separate outlines</button>
         <button className="grow" title="One layer per outline, with everything inside it, e.g. one per standee" onClick=${()=>splitLayer(sel,'parts')}>Break into parts</button>
