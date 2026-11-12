@@ -8,7 +8,9 @@
      top and bottom = outer; middle = outer minus the cavity: a U-shaped spacer, open at the mouth.
    Polygon offsets and booleans use Clipper (vendor/clipper.js), on integer microns. */
 
-const SAYA_DEFAULTS = { mouth: 'left', wall: 8, clearance: 0.8, extend: 0, shape: 'follow', gap: 5, pin: true, pinDia: 3.175 };
+const SAYA_DEFAULTS = { mouth: 'left', wall: 8, clearance: 0.8, extend: 0, shape: 'follow', gap: 5, pin: true, pinDia: 3.175,
+  notch: false, handleDepth: 22, spine: 'a' };   // spine 'a' = top (or left), 'b' = bottom (or right)
+const SAYA_NOTCH_SLOPE = 0.6;   // the step from the handle notch down to the edge side: about 30 degrees
 const CL = 1000;   // Clipper works on integers: 1 unit = 1 micron
 
 const clIn = pts => pts.map(([x, y]) => ({ X: Math.round(x * CL), Y: Math.round(y * CL) }));
@@ -53,6 +55,28 @@ function guessMouth(pts) {
   return horiz ? (startTaller ? 'left' : 'right') : (startTaller ? 'top' : 'bottom');
 }
 
+/* Which long side is the spine? Returns 'a' (top, or left for a vertical blade) or 'b'.
+   A choil or finger notch is on the edge side, so if the outline has one the spine is the other side.
+   Otherwise it's the straighter side over the heel half of the blade (both sides bend toward the tip). */
+function guessSpine(pts, mouth) {
+  const [turn] = SAYA_TURN[mouth] || SAYA_TURN.left, P = pts.map(turn), [x0, y0, x1, y1] = bbox(P), n = 40, lo = [], hi = [];
+  try {
+    const s = makeSaya(pts, { mouth, pin: true, pinDia: 1, notch: false, extend: 0 });
+    if (s.pin) return turn(s.pin)[1] > (y0 + y1) / 2 ? 'a' : 'b';
+  } catch (e) { /* fall back to straightness */ }
+  for (let k = 1; k < n; k++) {
+    const x = x0 + (x1 - x0) * (0.06 + 0.5 * k / n), ys = [];
+    for (let i = 0; i < P.length; i++) { const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
+      if ((ax <= x) !== (bx <= x)) ys.push(ay + (by - ay) * (x - ax) / (bx - ax)); }
+    if (ys.length >= 2) { lo.push([x, Math.min(...ys)]); hi.push([x, Math.max(...ys)]); }
+  }
+  const wander = q => { if (q.length < 3) return Infinity; const m = q.length, sx = q.reduce((a, p) => a + p[0], 0) / m, sy = q.reduce((a, p) => a + p[1], 0) / m;
+    const b = q.reduce((a, p) => a + (p[0] - sx) * (p[1] - sy), 0) / (q.reduce((a, p) => a + (p[0] - sx) ** 2, 0) || 1);
+    return Math.sqrt(q.reduce((a, p) => a + (p[1] - sy - b * (p[0] - sx)) ** 2, 0) / m); };
+  // in turned coordinates low y is screen top for a left/right mouth, and screen left for a top/bottom mouth
+  return wander(lo) <= wander(hi) ? 'a' : 'b';
+}
+
 /* blade: closed outline [[x,y],...] in bed mm. Returns {outer:[pts...], middle:[pts...], cavity:[pts...]} in bed mm. */
 function makeSaya(blade, opt) {
   const o = { ...SAYA_DEFAULTS, ...opt }, [turn, back] = SAYA_TURN[o.mouth] || SAYA_TURN.left;
@@ -68,6 +92,14 @@ function makeSaya(blade, opt) {
   const mouthX = minX - o.extend, far = maxX + o.clearance + o.wall + 1, big = (maxY - minY) + 2 * (o.wall + o.clearance) + 50;
   let outer = clBool(ClipperLib.ClipType.ctIntersection, clOffset(cavity, o.wall), clRect(mouthX, minY - big, far, maxY + big));
   if (o.shape === 'rect') { const [a, c, d, e] = bbox(clOut(outer).flat()); outer = clRect(a, c, d, e); }
+  // Handle notch: past the heel, cut the spine side back to the heel line for the handle, then step down
+  // at an angle to the edge side, which carries on to the mouth (so the blade sits deeper).
+  if (o.notch && o.extend > 0) {
+    const heelX = minX, run = heelX - mouthX + 1, top = o.spine !== 'b';
+    const yH = top ? minY + o.handleDepth : maxY - o.handleDepth, yM = top ? yH + run * SAYA_NOTCH_SLOPE : yH - run * SAYA_NOTCH_SLOPE;
+    const far2 = top ? minY - big : maxY + big;
+    outer = clBool(ClipperLib.ClipType.ctDifference, outer, [clIn([[mouthX - 1, far2], [heelX, far2], [heelX, yH], [mouthX - 1, yM]])]);
+  }
   const middle = clBool(ClipperLib.ClipType.ctDifference, outer, cavity);
   const toBed = paths => clOut(paths).map(p => p.map(back)).filter(p => p.length > 2).map(p => p.concat([p[0]]));
   // Retention pin: in the choil / finger notch, at the spot with the most room. A notch is empty space the

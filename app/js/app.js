@@ -202,7 +202,7 @@ function App(){
   const bladeOf=o=>{ const T=layerXf(o); const closed=o.paths.filter(p=>fillable(p,o.scale)).map(p=>p.pts.map(([x,y])=>T.f(x,y)));
     return closed.sort((a,b)=>polyArea(b)-polyArea(a))[0]||null; };
   const openSaya=o=>{ const b=bladeOf(o); if(!b){ addLog(`${o.name} isn't a closed outline: click the first point to close it, then try again.`,'er'); return; }
-    setSayaOpt({mouth:guessMouth(b)}); setSayaFor(o.id); };
+    const mouth=guessMouth(b); setSayaOpt({mouth,spine:guessSpine(b,mouth)}); setSayaFor(o.id); };
   const createSaya=o=>{
     const blade=bladeOf(o); if(!blade) return;
     let r; try{ r=makeSaya(blade,sayaOpt); }catch(e){ return fail(e); }
@@ -699,13 +699,20 @@ function App(){
         <div className="cardh">Make a saya</div>
         <div className="meta" style=${{margin:'0 0 6px'}}>From this blade outline: a top, a U-shaped middle and a bottom, all to cut.</div>
         <div className="lbl">Handle side (the mouth)</div>
-        <div className="seg mini" style=${{marginBottom:8}}>${[['left','Left'],['right','Right'],['top','Top'],['bottom','Bottom']].map(([v,t])=>html`<button key=${v} className=${sayaOpt.mouth===v?'on':''} onClick=${()=>setSayaOpt({mouth:v})}>${t}</button>`)}</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['left','Left'],['right','Right'],['top','Top'],['bottom','Bottom']].map(([v,t])=>html`<button key=${v} className=${sayaOpt.mouth===v?'on':''} onClick=${()=>{ const b=bladeOf(sel); setSayaOpt({mouth:v,...(b?{spine:guessSpine(b,v)}:{})}); }}>${t}</button>`)}</div>
         <div>
           <${Num} label="Wall" unit="mm" step=${0.5} min=${1} value=${sayaOpt.wall} onChange=${v=>setSayaOpt({wall:v})}/>
           <${Num} label="Clearance" unit="mm" step=${0.1} min=${0} value=${sayaOpt.clearance} onChange=${v=>setSayaOpt({clearance:v})}/>
           <${Num} label="Past the heel" unit="mm" step=${1} min=${0} value=${sayaOpt.extend} onChange=${v=>setSayaOpt({extend:v})}/>
           <${Num} label="Gap between" unit="mm" step=${1} min=${0} value=${sayaOpt.gap} onChange=${v=>setSayaOpt({gap:v})}/>
         </div>
+        <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!sayaOpt.notch}
+          onChange=${e=>setSayaOpt({notch:e.target.checked,...(e.target.checked&&sayaOpt.extend<5?{extend:15}:{})})}/> Handle notch (the blade sits deeper)</label>
+        ${sayaOpt.notch?html`
+          <div className="lbl">Spine side (the handle sits here)</div>
+          <div className="seg mini" style=${{marginBottom:8}}>${(sayaOpt.mouth==='left'||sayaOpt.mouth==='right'?[['a','Top'],['b','Bottom']]:[['a','Left'],['b','Right']]).map(([v,t])=>html`<button key=${v} className=${sayaOpt.spine===v?'on':''} onClick=${()=>setSayaOpt({spine:v})}>${t}</button>`)}</div>
+          <${Num} label="Handle depth" unit="mm" step=${1} min=${1} value=${sayaOpt.handleDepth} onChange=${v=>setSayaOpt({handleDepth:v})}/>
+          <div className="meta" style=${{margin:'-4px 0 6px'}}>How far the handle reaches from the spine. "Past the heel" sets how far the edge side runs under it.</div>`:null}
         <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!sayaOpt.pin} onChange=${e=>setSayaOpt({pin:e.target.checked})}/> Retention pin hole, in the choil</label>
         ${sayaOpt.pin?html`<${Num} label="Pin hole Ø" unit="mm" step=${0.025} min=${0.5} value=${sayaOpt.pinDia} onChange=${v=>setSayaOpt({pinDia:v})}/>
           <div className="meta" style=${{margin:'-4px 0 6px'}}>1/8 in = 3.175 mm. The laser's kerf makes the hole a little bigger: a snug fit.</div>`:null}

@@ -78,3 +78,20 @@ test('Make saya: three cut layers beside each other, the outline hidden, one und
   await expect(page.locator('.obj.off')).toHaveCount(0);
   expect(page.errors).toEqual([]);
 });
+
+test('handle notch: the edge side runs past the heel, the spine side is cut back for the handle', async ({ page }) => {
+  await H.openApp(page);
+  const r = await page.evaluate(knife => {
+    const blade = knife.map(([x, y]) => [x, 415 - y]);   // spine at the top (bed y 215), heel at x 100
+    const s = makeSaya(blade, { shape: 'rect', notch: true, extend: 15, handleDepth: 20, spine: 'a', pin: false });
+    const o = s.outer[0];
+    return { n: o.length - 1, box: bbox(o), spineGuess: guessSpine([[100, 215], [260, 215], [300, 245], [250, 260], [160, 265], [100, 265]], 'left'),
+      handleSide: pointInPoly([90, 220], o), edgeSide: pointInPoly([90, 268], o), pastHeelOnBlade: pointInPoly([99, 230], o) };
+  }, KNIFE);
+  expect(r.n).toBe(6);                       // a rectangle with one stepped corner, like a hand-drawn saya
+  expect(r.box[0]).toBeCloseTo(85, 1);       // 15 mm past the heel
+  expect(r.handleSide).toBe(false);          // room for the handle on the spine side
+  expect(r.edgeSide).toBe(true);             // the edge side carries on under it
+  expect(r.pastHeelOnBlade).toBe(false);     // still cut back to the heel within the handle depth
+  expect(r.spineGuess).toBe('a');            // a straight spine along the top
+});
