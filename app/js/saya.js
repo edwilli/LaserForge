@@ -8,7 +8,7 @@
      top and bottom = outer; middle = outer minus the cavity: a U-shaped spacer, open at the mouth.
    Polygon offsets and booleans use Clipper (vendor/clipper.js), on integer microns. */
 
-const SAYA_DEFAULTS = { mouth: 'left', wall: 8, clearance: 0.8, extend: 0, shape: 'follow', gap: 5 };
+const SAYA_DEFAULTS = { mouth: 'left', wall: 8, clearance: 0.8, extend: 0, shape: 'follow', gap: 5, pin: true, pinDia: 3.175 };
 const CL = 1000;   // Clipper works on integers: 1 unit = 1 micron
 
 const clIn = pts => pts.map(([x, y]) => ({ X: Math.round(x * CL), Y: Math.round(y * CL) }));
@@ -70,5 +70,32 @@ function makeSaya(blade, opt) {
   if (o.shape === 'rect') { const [a, c, d, e] = bbox(clOut(outer).flat()); outer = clRect(a, c, d, e); }
   const middle = clBool(ClipperLib.ClipType.ctDifference, outer, cavity);
   const toBed = paths => clOut(paths).map(p => p.map(back)).filter(p => p.length > 2).map(p => p.concat([p[0]]));
-  return { outer: toBed(outer), middle: toBed(middle), cavity: toBed(cavity) };
+  // Retention pin: in the choil / finger notch, at the spot with the most room. A notch is empty space the
+  // sweep filled in that has blade on the handle side of it too (so a rounded heel corner, which has only
+  // handle beside it, doesn't count). The pin goes in after the blade, which then can't come out past it.
+  let pin = null, pinRoom = 0;
+  if (o.pin && o.pinDia > 0) {
+    const grown = clOffset(b, o.clearance), outline = clOut(b).map(p => p.concat([p[0]]));
+    const bladeTowardMouth = (x, y) => outline.some(r => r.some((q, i) => {   // does a line toward the mouth cross the blade?
+      if (!i) return false; const [ax, ay] = r[i - 1], [bx, by] = q;
+      if ((ay <= y) === (by <= y)) return false;
+      const xc = ax + (bx - ax) * (y - ay) / (by - ay); return xc < x; }));
+    const space = clBool(ClipperLib.ClipType.ctIntersection, clBool(ClipperLib.ClipType.ctDifference, cavity, grown), clRect(minX, minY - big, far, maxY + big));
+    for (const poly of clOut(space)) {
+      const ring = poly.concat([poly[0]]), [a, c, d, e] = bbox(poly), step = 0.2;
+      for (let x = a; x <= d; x += step) for (let y = c; y <= e; y += step) {
+        if (!pointInPoly([x, y], poly) || !bladeTowardMouth(x, y)) continue;
+        let m = Infinity;   // room = distance to the nearest edge of the space
+        for (let i = 0; i < ring.length - 1 && m > pinRoom; i++) {
+          const [ax, ay] = ring[i], [bx, by] = ring[i + 1], L = (bx - ax) ** 2 + (by - ay) ** 2;
+          const t = L ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L)) : 0;
+          m = Math.min(m, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)));
+        }
+        if (m > pinRoom) { pinRoom = m; pin = [x, y]; }
+      }
+    }
+    if (pinRoom < o.pinDia / 2) pin = null;   // no notch big enough for the pin
+    else pin = back(pin);
+  }
+  return { outer: toBed(outer), middle: toBed(middle), cavity: toBed(cavity), pin, pinRoom };
 }

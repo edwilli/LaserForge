@@ -9,7 +9,8 @@ test('the geometry: walls, clearance, a cavity the blade slides out of, open at 
   await H.openApp(page);
   const r = await page.evaluate(knife => {
     const blade = knife.map(([x, y]) => [x, 415 - y]);   // to bed drawing coordinates (y down)
-    const s = makeSaya(blade, { wall: 8, clearance: 0.8, mouth: 'left' });
+    const s = makeSaya(blade, { wall: 8, clearance: 0.8, mouth: 'left', pin: true, pinDia: 3.175 });
+    const plain = makeSaya([[100, 215], [260, 215], [300, 245], [100, 265]], { pin: true, pinDia: 3.175 });   // no choil
     const inside = (p, poly) => pointInPoly(p, poly);
     // distance from a point to a polygon's edges
     const dist = (p, poly) => { let d = Infinity; for (let i = 0; i < poly.length - 1; i++) { const [ax, ay] = poly[i], [bx, by] = poly[i + 1];
@@ -26,6 +27,8 @@ test('the geometry: walls, clearance, a cavity the blade slides out of, open at 
       closest: Math.min(...samples.map(p => dist(p, mid))),                  // ...and clears it by the clearance
       notchFilled: !inside([109, 415 - 154], mid),                            // the finger notch is swept clear
       mouthOpen: !inside([100.5, 415 - 175], mid) && inside([100.5, 415 - 205], mid) && inside([100.5, 415 - 145], mid),
+      pin: s.pin && [s.pin[0], 415 - s.pin[1]], pinToBlade: s.pin && dist(s.pin, blade.concat([blade[0]])), pinInBlade: s.pin && inside(s.pin, blade),
+      plainPin: plain.pin,
     };
   }, KNIFE);
   expect(r.outerN).toBe(1);
@@ -39,6 +42,12 @@ test('the geometry: walls, clearance, a cavity the blade slides out of, open at 
   expect(r.closest).toBeGreaterThan(0.75);
   expect(r.notchFilled).toBe(true);
   expect(r.mouthOpen).toBe(true);
+  // the 1/8" pin sits in the finger notch (x 106-112, y 150-158), clear of the blade
+  expect(r.pin[0]).toBeGreaterThan(106); expect(r.pin[0]).toBeLessThan(112);
+  expect(r.pin[1]).toBeGreaterThan(150); expect(r.pin[1]).toBeLessThan(158);
+  expect(r.pinInBlade).toBe(false);
+  expect(r.pinToBlade).toBeGreaterThan(3.175 / 2 + 0.8 - 0.01);   // pin radius + clearance
+  expect(r.plainPin).toBeNull();   // no notch, no guess
 });
 
 test('Make saya: three cut layers beside each other, the outline hidden, one undo', async ({ page }) => {
@@ -53,12 +62,17 @@ test('Make saya: three cut layers beside each other, the outline hidden, one und
   await expect(page.locator('.sayabox .seg button.on').first()).toHaveText('Left');   // guessed from the tall heel
   await page.click('.sayabox button:has-text("Rectangle")');
   await page.click('button:has-text("Create saya layers")');
-  await expect(page.locator('.obj .nm')).toHaveText(['Shape 1', 'Saya top', 'Saya middle', 'Saya bottom']);
+  await expect(page.locator('.obj .nm')).toHaveText(['Shape 1', 'Saya pin holes', 'Saya top', 'Saya middle', 'Saya bottom']);
+  expect(await H.logText(page)).toMatch(/3\.175 mm pin holes are in the choil/);
   await expect(page.locator('.obj.off')).toHaveCount(1);     // the blade outline is hidden, so it isn't burned
-  await expect(page.locator('.obj.sel')).toHaveCount(3);
+  await expect(page.locator('.obj.sel')).toHaveCount(4);
   const g = (await H.saveGcode(page)).join('\n');
   expect(g).toMatch(/Saya top/); expect(g).toMatch(/Saya middle/); expect(g).toMatch(/Saya bottom/);
   expect(g).not.toMatch(/Shape 1/);
+  // the holes are cut before the pieces, and there are two: top and bottom (the pin crosses the cavity)
+  const sections = g.split('\n').filter(l => l.startsWith('; ---')).map(l => l.slice(6).split(' (')[0]);
+  expect(sections[0]).toMatch(/^Saya pin holes/);
+  expect(g.split('\n').filter(l => /^; --- Saya pin holes/.test(l)).length).toBe(1);
   await page.keyboard.press('Control+z');
   await expect(page.locator('.obj')).toHaveCount(1);
   await expect(page.locator('.obj.off')).toHaveCount(0);

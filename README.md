@@ -71,8 +71,9 @@ encrypted. Don't expose the port to the internet.
 - **Saya maker**: select a closed blade outline and click **Make saya**. It makes the top, the
   U-shaped middle spacer (open at the mouth) and the bottom as cut layers: the cavity is the blade
   plus a clearance, swept toward the mouth so the blade always slides out (a choil can't trap it), and
-  the outside is the cavity plus a wall, following the blade or as a rectangle. The outline is hidden
-  so it isn't burned.
+  the outside is the cavity plus a wall, following the blade or as a rectangle. An optional
+  retention pin hole (1/8" by default) goes in the choil / finger notch, through the top and bottom.
+  The outline is hidden so it isn't burned.
 - **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
   before cut), and **tabs** that hold parts in place until the end of the job.
 - **Material library**: presets by material › thickness › name, stored in SQLite; import from a

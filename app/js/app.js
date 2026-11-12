@@ -213,13 +213,23 @@ function App(){
       return {id:nextId++,type:'vector',kind:'path',name,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC,
         x:+(n.minX+(across?0:k*step)).toFixed(3),y:+(n.minY+(across?k*step:0)).toFixed(3)}; };
     let made=[layer('Saya top',r.outer,-1),layer('Saya middle',r.middle,0),layer('Saya bottom',r.outer,1)];
-    const lo=Math.min(...made.map(m=>across?m.y:m.x));   // keep it on the bed
+    // pin holes: one layer, cut before the pieces, at the same spot on each (not in the middle when the pin
+    // crosses the cavity, where there's no wood); move that layer and the holes stay lined up
+    let pinNote='';
+    if(sayaOpt.pin){
+      const cx=(x,y,k)=>{ const rr=sayaOpt.pinDia/2, n=72, dx=across?0:k*step, dy=across?k*step:0;
+        return [...Array(n+1)].map((_,i)=>[x+dx+rr*Math.cos(i/n*2*Math.PI),y+dy+rr*Math.sin(i/n*2*Math.PI)]); };
+      if(r.pin){ const [px,py]=r.pin, inMiddle=r.middle.some(p=>pointInPoly([px,py],p));
+        made.unshift(layer('Saya pin holes',[cx(px,py,-1),...(inMiddle?[cx(px,py,0)]:[]),cx(px,py,1)],0));
+        pinNote=` The ${fmtT(sayaOpt.pinDia)} mm pin holes are in the choil (${(r.pinRoom-sayaOpt.pinDia/2).toFixed(1)} mm to spare); drag "Saya pin holes" to move them.`; }
+      else pinNote=` No choil or finger notch with room for a ${fmtT(sayaOpt.pinDia)} mm pin was found in the outline, so there are no pin holes. Trace the notch into the outline, or add a circle where you want the pin.`; }
+    const lo=Math.min(...made.map(m=>across?m.y:m.x));   // (the pin-hole layer is inside the pieces)   // keep it on the bed
     if(lo<0) made=made.map(m=>across?{...m,y:+(m.y-lo+2).toFixed(3)}:{...m,x:+(m.x-lo+2).toFixed(3)});
     setObjects(os=>[...os.map(x=>x.id===o.id?{...x,hidden:true}:x),...made]);   // one undo step
     setSelIds(made.map(m=>m.id)); setSayaFor(null);
     const hi=Math.max(...made.map(m=>across?m.y+m.h0:m.x+m.w0)), lim=across?settings.bedH:settings.bedW;
     addLog(`Made a saya from ${o.name}: top, middle and bottom (${(ox1-ox0).toFixed(1)} × ${(oy1-oy0).toFixed(1)} mm). ${o.name} is hidden so it isn't burned.`+
-      (hi>lim?' Some of it is off the bed: move it before burning.':''),hi>lim?'er':'sy'); };
+      pinNote+(hi>lim?' Some of it is off the bed: move it before burning.':''),hi>lim||(sayaOpt.pin&&!r.pin)?'er':'sy'); };
   const duplicate=ids=>{ const src=[].concat(ids).map(id=>objects.find(x=>x.id===id)).filter(Boolean); if(!src.length) return;
     const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}));
     setObjects(os=>[...os,...copies]); setSelIds(copies.map(c=>c.id));
@@ -696,6 +706,9 @@ function App(){
           <${Num} label="Past the heel" unit="mm" step=${1} min=${0} value=${sayaOpt.extend} onChange=${v=>setSayaOpt({extend:v})}/>
           <${Num} label="Gap between" unit="mm" step=${1} min=${0} value=${sayaOpt.gap} onChange=${v=>setSayaOpt({gap:v})}/>
         </div>
+        <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!sayaOpt.pin} onChange=${e=>setSayaOpt({pin:e.target.checked})}/> Retention pin hole, in the choil</label>
+        ${sayaOpt.pin?html`<${Num} label="Pin hole Ø" unit="mm" step=${0.025} min=${0.5} value=${sayaOpt.pinDia} onChange=${v=>setSayaOpt({pinDia:v})}/>
+          <div className="meta" style=${{margin:'-4px 0 6px'}}>1/8 in = 3.175 mm. The laser's kerf makes the hole a little bigger: a snug fit.</div>`:null}
         <div className="lbl">Outside shape</div>
         <div className="seg mini" style=${{marginBottom:8}}>${[['follow','Follow the blade'],['rect','Rectangle']].map(([v,t])=>html`<button key=${v} className=${sayaOpt.shape===v?'on':''} onClick=${()=>setSayaOpt({shape:v})}>${t}</button>`)}</div>
         <div className="row"><button className="primary grow" onClick=${()=>createSaya(sel)}>Create saya layers</button><button onClick=${()=>setSayaFor(null)}>Cancel</button></div>
