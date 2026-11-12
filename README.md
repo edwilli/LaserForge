@@ -158,5 +158,5 @@ These are next to the server (or in `--data`) and are not part of the repo:
 ## Licenses
 
 LaserForge is MIT licensed (see `LICENSE`). The bundled libraries in `vendor/` keep their own
-licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), and the fonts from
-Fontsource (SIL Open Font License 1.1), and Clipper (Boost Software License 1.0).
+licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost Software License 1.0), and the
+fonts from Fontsource (SIL Open Font License 1.1).
