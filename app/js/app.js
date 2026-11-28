@@ -170,10 +170,10 @@ function App(){
     const parent=outermostOf(joined,o.scale);
     const makeLayer=(paths,name,extra={})=>{   // a layer with some of o's paths, in exactly the same place on the bed
       const id=nextId++;
-      if(!o.rot){ const n=normalizePaths(paths);
+      if(!o.rot&&!o.flipX&&!o.flipY){ const n=normalizePaths(paths);
         return {...o,...extra,id,name,kind:'path',paths:n.paths,w0:n.w0,h0:n.h0,x:+(o.x+n.minX*o.scale).toFixed(3),y:+(o.y+n.minY*o.scale).toFixed(3),tabs:undefined,presetId:extra.presetId??o.presetId}; }
       const T=layerXf(o), n=normalizePaths(paths.map(p=>({closed:p.closed,pts:p.pts.map(([x,y])=>T.f(x,y))})));   // rotated: bake it in
-      return {...o,...extra,id,name,kind:'path',paths:n.paths,w0:n.w0,h0:n.h0,x:n.minX,y:n.minY,scale:1,rot:0,tabs:undefined}; };
+      return {...o,...extra,id,name,kind:'path',paths:n.paths,w0:n.w0,h0:n.h0,x:n.minX,y:n.minY,scale:1,rot:0,flipX:false,flipY:false,tabs:undefined}; };
     let made;
     if(how==='outlines'){
       const outer=joined.filter((p,i)=>parent[i]===i&&fillable(p,o.scale)), inner=joined.filter((p,i)=>!(parent[i]===i&&fillable(p,o.scale)));
@@ -230,6 +230,15 @@ function App(){
     const hi=Math.max(...made.map(m=>across?m.y+m.h0:m.x+m.w0)), lim=across?settings.bedH:settings.bedW;
     addLog(`Made a saya from ${o.name}: top, middle and bottom (${(ox1-ox0).toFixed(1)} × ${(oy1-oy0).toFixed(1)} mm). ${o.name} is hidden so it isn't burned.`+
       pinNote+(hi>lim?' Some of it is off the bed: move it before burning.':''),hi>lim||(sayaOpt.pin&&!r.pin)?'er':'sy'); };
+  /* Mirror layers left-right ('h') or top-bottom ('v') as they look on the bed: each layer is mirrored and,
+     with several selected, they swap places across the group's middle. Rotation turns the other way. */
+  const flipLayers=(ids,axis)=>{ const items=objects.filter(o=>ids.includes(o.id)&&!o.locked); if(!items.length) return;
+    const U=items.map(objectBounds).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
+    const mid=axis==='h'?(U[0]+U[2])/2:(U[1]+U[3])/2, set=new Set(items.map(o=>o.id));
+    setObjects(os=>os.map(o=>{ if(!set.has(o.id)) return o; const T=layerXf(o);
+      const cx=axis==='h'?2*mid-T.cx:T.cx, cy=axis==='v'?2*mid-T.cy:T.cy;
+      return {...o,[axis==='h'?'flipX':'flipY']:!(axis==='h'?o.flipX:o.flipY),rot:normDeg(-(o.rot||0)),
+        x:+(cx-T.w/2).toFixed(3),y:+(cy-T.h/2).toFixed(3),tabs:o.tabs}; })); };
   const duplicate=ids=>{ const src=[].concat(ids).map(id=>objects.find(x=>x.id===id)).filter(Boolean); if(!src.length) return;
     const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}));
     setObjects(os=>[...os,...copies]); setSelIds(copies.map(c=>c.id));
@@ -643,6 +652,11 @@ function App(){
         <button className="grow" disabled=${selMany.length<3} title=${selMany.length<3?'Select 3 or more layers':'Equal gaps left to right; the outer two stay put'} onClick=${()=>distribute('h')}>↔ Horizontally</button>
         <button className="grow" disabled=${selMany.length<3} title=${selMany.length<3?'Select 3 or more layers':'Equal gaps top to bottom; the outer two stay put'} onClick=${()=>distribute('v')}>↕ Vertically</button>
       </div>
+      <div className="cardh" style=${{marginTop:10}}>Flip</div>
+      <div className="row">
+        <button className="grow" title="Mirror the selection left–right: each layer flips and they swap sides" onClick=${()=>flipLayers(selIds,'h')}>⇆ Left–right</button>
+        <button className="grow" title="Mirror the selection top–bottom" onClick=${()=>flipLayers(selIds,'v')}>⇅ Top–bottom</button>
+      </div>
       <div className="row" style=${{margin:'10px 0 4px'}}>
         <button title="Duplicate (Ctrl+D)" className="grow" onClick=${()=>duplicate(selIds)}>Duplicate</button>
         <button className="danger grow" onClick=${()=>remove(selIds)}>Delete</button>
@@ -690,6 +704,10 @@ function App(){
         <button className="rotb" title="Rotate 90° left" onClick=${()=>update(sel.id,{rot:normDeg((sel.rot||0)-90)})}>⟲</button>
         <button className="rotb" title="Rotate 90° right" onClick=${()=>update(sel.id,{rot:normDeg((sel.rot||0)+90)})}>⟳</button>
         <${RotNum} value=${sel.rot||0} onChange=${v=>update(sel.id,{rot:normDeg(v)})}/><em>°</em></div></label>
+      <label className="field"><span>Flip</span><div className="inp">
+        <button className=${'rotb'+(sel.flipX?' on':'')} title="Flip left–right (mirror)" onClick=${()=>flipLayers([sel.id],'h')}>⇆</button>
+        <button className=${'rotb'+(sel.flipY?' on':'')} title="Flip top–bottom" onClick=${()=>flipLayers([sel.id],'v')}>⇅</button>
+        ${sel.flipX||sel.flipY?html`<em style=${{marginLeft:6}}>mirrored</em>`:null}</div></label>
       <div className="row" style=${{margin:'6px 0 10px'}}>
         <button className="grow" onClick=${()=>update(sel.id,{x:(settings.bedW-sel.w0*sel.scale)/2,y:(settings.bedH-sel.h0*sel.scale)/2})}>Center on bed</button>
         <button title="Duplicate (Ctrl+D)" onClick=${()=>duplicate(sel.id)}>Duplicate</button>

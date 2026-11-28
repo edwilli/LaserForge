@@ -58,6 +58,9 @@ encrypted. Don't expose the port to the internet.
 - **Design**: rectangles, ellipses, lines, polylines, freehand pen, text from bundled or your own
   fonts, SVG and DXF import, images with Floyd–Steinberg / threshold / grayscale dithering, rotation,
   resize handles, and spline outlines that clip an image to just the part you want engraved.
+- **Flip**: mirror a layer left–right or top–bottom, as it looks on the bed (images, vectors and
+  text). With several layers selected the whole group mirrors, so they swap sides too. Saved with
+  the project.
 - **Selecting several layers**: Ctrl+click, Ctrl+drag a box, Shift+click a range in the layer
   list, or Ctrl+A. Drag, nudge with the arrow keys, duplicate or delete them together, **align**
   them (left, centre, right, top, middle, bottom; to the selection, the first one picked, or the

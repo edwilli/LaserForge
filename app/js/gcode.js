@@ -96,16 +96,19 @@ function layerTabs(o){
 }
 
 // A layer's placement: x,y = top-left of its unrotated box, scale, and rot (degrees, clockwise on screen) about its centre.
+// A layer is mirrored inside its own box (flipX: left-right, flipY: top-bottom), then rotated about its centre.
 function layerXf(o){
   const w=o.w0*o.scale,h=o.h0*o.scale,cx=o.x+w/2,cy=o.y+h/2,a=(o.rot||0)*Math.PI/180,c=Math.cos(a),sn=Math.sin(a);
-  return {w,h,cx,cy,a,
-    f:(px,py)=>{const ux=px*o.scale-w/2,uy=py*o.scale-h/2; return [cx+ux*c-uy*sn,cy+ux*sn+uy*c]},       // layer units -> bed mm
-    inv:(x,y)=>{const dx=x-cx,dy=y-cy; return [((dx*c+dy*sn)+w/2)/o.scale,((-dx*sn+dy*c)+h/2)/o.scale]}}; // bed mm -> layer units
+  const mx=o.flipX?-1:1,my=o.flipY?-1:1;
+  return {w,h,cx,cy,a,mx,my,
+    f:(px,py)=>{const ux=(px*o.scale-w/2)*mx,uy=(py*o.scale-h/2)*my; return [cx+ux*c-uy*sn,cy+ux*sn+uy*c]},       // layer units -> bed mm
+    inv:(x,y)=>{const dx=x-cx,dy=y-cy; return [((dx*c+dy*sn)*mx+w/2)/o.scale,((-dx*sn+dy*c)*my+h/2)/o.scale]}}; // bed mm -> layer units
 }
+const unflipped=o=>o.flipX||o.flipY?{...o,flipX:false,flipY:false}:o;
 // Grab handles of a selected layer, in bed mm: 4 corners (0=top-left,1=top-right,2=bottom-right,3=bottom-left) + rotate knob.
 function layerHandles(o,k){ const T=layerXf(o),cs=layerCorners(o),c=Math.cos(T.a),sn=Math.sin(T.a),off=26/k;
   const top=[(cs[0][0]+cs[1][0])/2,(cs[0][1]+cs[1][1])/2]; return {corners:cs,top,knob:[top[0]+off*sn,top[1]-off*c],T}; }
-const layerCorners=o=>{const T=layerXf(o); return [T.f(0,0),T.f(o.w0,0),T.f(o.w0,o.h0),T.f(0,o.h0)]};
+const layerCorners=o=>{const T=layerXf(unflipped(o)); return [T.f(0,0),T.f(o.w0,0),T.f(o.w0,o.h0),T.f(0,o.h0)]};   // the box, in visual order
 // Smooth curve through control points (centripetal Catmull-Rom). Returns one point list per segment.
 function splineSegments(c,closed){
   const n=c.length; if(n<2) return [];
@@ -124,7 +127,7 @@ const splinePts=(c,closed)=>{const pts=splineSegments(c,closed).flat(); if(close
 // Rebuild a curve layer from control points given in bed mm.
 function curveLayer(base,ctrlD,closed){
   const n=normalizePaths([{pts:splinePts(ctrlD,closed),closed}]);
-  return {...base,type:'vector',kind:'curve',closed,ctrl:ctrlD.map(([x,y])=>[x-n.minX,y-n.minY]),x:n.minX,y:n.minY,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,rot:0};
+  return {...base,type:'vector',kind:'curve',closed,ctrl:ctrlD.map(([x,y])=>[x-n.minX,y-n.minY]),x:n.minX,y:n.minY,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,rot:0,flipX:false,flipY:false};
 }
 // Closed outlines of a layer in bed mm (used as a clip shape).
 const closedPolys=o=>{ if(!o||o.type!=='vector') return []; const T=layerXf(o); return o.paths.filter(p=>p.closed).map(p=>p.pts.map(([x,y])=>T.f(x,y))); };
