@@ -58,6 +58,9 @@ encrypted. Don't expose the port to the internet.
 - **Design**: rectangles, ellipses, lines, polylines, freehand pen, text from bundled or your own
   fonts, SVG and DXF import, images with Floyd–Steinberg / threshold / grayscale dithering, rotation,
   resize handles, and spline outlines that clip an image to just the part you want engraved.
+- **QR codes**: the QR tool (Q) places a code; type a link or any text (UTF-8) and change it any
+  time. Error correction, quiet zone, size, and **invert** (burn the light squares, for dark
+  materials like slate). Burned as one Fill pattern.
 - **Flip**: mirror a layer left–right or top–bottom, as it looks on the bed (images, vectors and
   text). With several layers selected the whole group mirrors, so they swap sides too. Saved with
   the project.
@@ -134,6 +137,7 @@ can import from the material library panel.
 | `app/js/shapes.js` | SVG import, image processing, toolpaths, drawing and text. |
 | `app/js/dxf.js` | DXF import. |
 | `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
+| `app/js/qr.js` | QR codes (encoding by qrcode-generator, outlines merged with Clipper). |
 | `app/js/saya.js` | The saya maker's geometry (offsets and booleans with Clipper). |
 | `app/js/preview.js` | Reading the G-code back into moves and drawing the preview. |
 | `app/js/library.js` | The material library panel. |
@@ -164,5 +168,5 @@ These are next to the server (or in `--data`) and are not part of the repo:
 ## Licenses
 
 LaserForge is MIT licensed (see `LICENSE`). The bundled libraries in `vendor/` keep their own
-licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost Software License 1.0), and the
+licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost Software License 1.0), qrcode-generator (MIT), and the
 fonts from Fontsource (SIL Open Font License 1.1).

@@ -9,6 +9,7 @@ const TOOLS=[
   {id:'curve',key:'c',tip:'Curve (C): click points for a smooth line, click the first point to close',svg:'<path d="M3 15C5 4 10 4 11 10s5 6 6-5"/><circle cx="3" cy="15" r="1.3"/><circle cx="11" cy="10" r="1.3"/><circle cx="17" cy="5" r="1.3"/>'},
   {id:'pen',key:'p',tip:'Freehand (P)',svg:'<path d="M3 14c2.5-6 4.5 3 7.5-2.5S14.5 6 17 8"/>'},
   {id:'text',key:'t',tip:'Text (T)',svg:'<path d="M4 4.5h12M10 4.5V16M7.5 16h5"/>'},
+  {id:'qr',key:'q',tip:'QR code (Q): click where it goes',svg:'<rect x="3" y="3" width="5" height="5"/><rect x="12" y="3" width="5" height="5"/><rect x="3" y="12" width="5" height="5"/><path d="M12 12h2v2h-2zM15 15h2v2h-2zM12 16h1M16 12h1"/>'},
   {id:'measure',key:'m',tip:'Measure (M): drag between two points',svg:'<path d="M3 13.5L13.5 3l3.5 3.5L6.5 17z"/><path d="M6.5 10l1.5 1.5M8.8 7.7l1.5 1.5M11.1 5.4l1.5 1.5"/>'},
   {id:'tab',key:'b',tip:'Tabs (B): click a cut line to add a tab, click a tab to remove it',svg:'<path d="M3 10h5M12 10h5"/><path d="M8 7.5v5M12 7.5v5" stroke-width="2.4"/>'},
 ];
@@ -18,6 +19,7 @@ const TOOL_HINT={
   rect:'Drag to draw a rectangle. Hold Shift for a square.',
   ellipse:'Drag to draw an ellipse. Hold Shift for a circle.',
   pen:'Drag to draw freehand.',
+  qr:'Click where the QR code goes (its top-left corner), then type its text or link in the panel.',
   text:'Click where the text should start.',
   tab:'Click a cut line to add a tab, click a tab to remove it. Tabs hold parts in place and are cut at the end of the job.',
   measure:'Drag between two points to measure, e.g. two marks on the ruler in your photo. Drag an end to adjust. Shift snaps to 15°.',
@@ -209,6 +211,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     if(tool==='rect'||tool==='ellipse'){ const p=[snap(mx),snap(my)]; setDraft({kind:tool,a:p,b:p}); cv.current.setPointerCapture(e.pointerId); return; }
     if(tool==='pen'){ setDraft({kind:'pen',pts:[[mx,my]]}); cv.current.setPointerCapture(e.pointerId); return; }
     if(tool==='text'){ onCreate('text',{x:snap(mx),y:snap(my)}); return; }
+    if(tool==='qr'){ onCreate('qr',{x:snap(mx),y:snap(my)}); return; }
     if(tool==='measure'){ const p=[+mx.toFixed(3),+my.toFixed(3)];
       const near=q=>q&&Math.hypot(q[0]-mx,q[1]-my)*view.k<=9;
       if(measure&&near(measure.b)) mdrag.current='b'; else if(measure&&near(measure.a)) mdrag.current='a';
