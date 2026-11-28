@@ -13,7 +13,7 @@ test('Fill: power rows × speed columns, labelled, burned lightest first', async
   await setIn(page, 'Power from', 20); await setIn(page, 'Power to', 80); await setIn(page, 'Power steps', 4);
   await setIn(page, 'Speed from', 1000); await setIn(page, 'Speed to', 4000); await setIn(page, 'Speed steps', 3);
   await box(page).getByRole('button', { name: 'Create test grid' }).click();
-  await expect(box(page)).toHaveCount(0);
+  await expect(box(page)).toHaveCount(0);   // made once the label font has loaded
 
   const layers = await page.evaluate(() => [...document.querySelectorAll('.obj .nm')].map(e => e.textContent));
   const cells = layers.filter(n => n.startsWith('Test '));
@@ -46,23 +46,46 @@ test('Fill: power rows × speed columns, labelled, burned lightest first', async
   expect(page.errors).toEqual([]);
 });
 
-test('Line: power rows × passes columns at one speed; no labels when switched off', async ({ page }) => {
+test('a grid per pass count: Line grids side by side, headed by their pass count, lightest first overall', async ({ page }) => {
   await H.openApp(page);
   await page.getByRole('button', { name: /Material test/ }).click();
   await box(page).getByRole('button', { name: 'Line (cut / score)' }).click();
   await setIn(page, 'Power from', 50); await setIn(page, 'Power to', 100); await setIn(page, 'Power steps', 2);
-  await setIn(page, 'Speed', 250); await setIn(page, 'Passes from', 1); await setIn(page, 'Passes to', 3);
-  await box(page).locator('label.check input').uncheck();
+  await setIn(page, 'Speed from', 200); await setIn(page, 'Speed to', 400); await setIn(page, 'Speed steps', 2);
+  await box(page).getByRole('button', { name: 'A grid per pass count' }).click();
+  await setIn(page, 'Passes from', 1); await setIn(page, 'Passes to', 3);
   await box(page).getByRole('button', { name: 'Create test grid' }).click();
+  await expect(box(page)).toHaveCount(0);   // made once the label font has loaded
   const layers = await page.evaluate(() => [...document.querySelectorAll('.obj .nm')].map(e => e.textContent));
-  expect(layers).toEqual(['Test 50% · 250', 'Test 50% · 250 · ×2', 'Test 100% · 250', 'Test 50% · 250 · ×3', 'Test 100% · 250 · ×2', 'Test 100% · 250 · ×3']);
+  expect(layers.filter(n => n.startsWith('Test '))).toHaveLength(12);
+  for (const h of ['“1 pass”', '“2 passes”', '“3 passes”']) expect(layers).toContain(h);
+  expect(layers).toHaveLength(12 + 1 + 2 + 3 * (1 + 2));   // title, power labels, and per grid a heading and speed labels
   const g = await H.saveGcode(page);
-  const heads = g.filter(l => l.startsWith('; --- Test '));
-  expect(heads.every(l => /\(line\) speed 250 /.test(l))).toBe(true);
-  expect(heads.map(l => +/passes (\d+)/.exec(l)[1])).toEqual([1, 2, 1, 3, 2, 3]);
-  // one undo removes the whole grid
+  const heads = g.filter(l => l.startsWith('; --- Test ')).map(l => { const m = /\((\w+)\) speed (\d+) power (\d+)% passes (\d+)/.exec(l); return { mode: m[1], speed: +m[2], power: +m[3], passes: +m[4] }; });
+  expect(heads).toHaveLength(12);
+  expect(heads.every(h => h.mode === 'line')).toBe(true);
+  expect(new Set(heads.map(h => `${h.power}/${h.speed}/${h.passes}`)).size).toBe(12);
+  const e = heads.map(h => h.power * h.passes / h.speed);
+  for (let i = 1; i < e.length; i++) expect(e[i]).toBeGreaterThanOrEqual(e[i - 1]);
+  // one undo removes the whole test
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press('Control+z');
   await expect(page.locator('.obj .nm')).toHaveCount(0);
+  expect(page.errors).toEqual([]);
+});
+
+test('the same passes for every square, and no labels when switched off', async ({ page }) => {
+  await H.openApp(page);
+  await page.getByRole('button', { name: /Material test/ }).click();
+  await setIn(page, 'Power steps', 2); await setIn(page, 'Speed steps', 2);
+  await box(page).getByRole('button', { name: 'Same for every square' }).click();
+  await setIn(page, 'Passes', 2);
+  await box(page).locator('label.check input').uncheck();
+  await box(page).getByRole('button', { name: 'Create test grid' }).click();
+  await expect(box(page)).toHaveCount(0);   // made once the label font has loaded
+  const layers = await page.evaluate(() => [...document.querySelectorAll('.obj .nm')].map(e => e.textContent));
+  expect(layers).toEqual(['Test 20% · 5000 · ×2', 'Test 20% · 1000 · ×2', 'Test 100% · 5000 · ×2', 'Test 100% · 1000 · ×2']);
+  const g = await H.saveGcode(page);
+  expect(g.filter(l => l.startsWith('; --- Test ')).every(l => /\(fill\) .* passes 2$/.test(l))).toBe(true);
   expect(page.errors).toEqual([]);
 });
