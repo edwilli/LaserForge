@@ -148,11 +148,21 @@ function App(){
     } else if(kind==='poly'){
       const n=normalizePaths([{pts:d.pts,closed:d.closed}]);
       addObject({id,type:'vector',kind:'path',name:nameFor(d.sketch?'Sketch':d.closed?'Shape':'Line'),x:n.minX,y:n.minY,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC});
+    } else if(kind==='qr'){
+      const qr={...QR_DEFAULTS,...loadJSON('laserforge.qr',{}),text:QR_DEFAULTS.text}, g=qrPaths(qr);
+      addObject({id,type:'vector',kind:'qr',name:nameFor('QR code'),qr,paths:g.paths,w0:g.w0,h0:g.h0,scale:QR_SIZE/g.w0,
+        x:d.x,y:d.y,...VEC,mode:'fill',speed:3000,power:40});
+      setTool('select'); setFocusText(id);
     } else if(kind==='text'){
       const o={id,type:'vector',kind:'text',name:'Text',text:'Text',font:lastFont.current,fontSize:10,lineHeight:1.2,align:'left',
         x:d.x,y:d.y,paths:[],w0:6,h0:10,scale:1,...VEC,mode:'fill',speed:3000,power:40};
       addObject(o); regenText(o); setTool('select'); setFocusText(id);
     } };
+  // Change a QR code's text or settings: rebuild its modules, keeping its size on the bed.
+  const editQr=(o,patch)=>{ const qr={...o.qr,...patch}; let g;
+    try{ g=qrPaths(qr); }catch(e){ addLog(e.message,'er'); return; }
+    const {text,...rest}=qr; saveJSON('laserforge.qr',rest);   // remember the settings for the next one
+    update(o.id,{qr,paths:g.paths,w0:g.w0,h0:g.h0,scale:o.w0*o.scale/g.w0},'qr:'+o.id); };
   const toggleTab=hit=>{
     if(!hit){ addLog('Tabs go on cut lines. Switch the layer to Line (cut / score) first.','er'); return; }
     const o=objects.find(x=>x.id===hit.o.id); if(!o) return;
@@ -678,6 +688,14 @@ function App(){
         <div className="seg" style=${{margin:'6px 0 10px'}}>${[['left','Left'],['center','Center'],['right','Right']].map(([v,t])=>html`
           <button key=${v} className=${sel.align===v?'on':''} onClick=${()=>editText(sel,{align:v})}>${t}</button>`)}</div>
       </div>`:null}
+      ${sel.kind==='qr'?html`<div className="textedit">
+        <textarea ref=${textRef} rows="2" value=${sel.qr.text} placeholder="A link, or any text" onChange=${e=>editQr(sel,{text:e.target.value})}></textarea>
+        <div className="lbl" style=${{fontSize:11,color:'var(--muted)',margin:'4px 0'}}>Error correction (higher survives scratches and burn marks; makes more, smaller squares)</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['L','Low'],['M','Medium'],['Q','High'],['H','Max']].map(([v,t])=>html`<button key=${v} className=${sel.qr.ecc===v?'on':''} onClick=${()=>editQr(sel,{ecc:v})}>${t}</button>`)}</div>
+        <${Num} label="Quiet zone" value=${sel.qr.quiet} step=${1} min=${0} max=${8} unit="squares" onChange=${v=>editQr(sel,{quiet:v})}/>
+        <label className="check" style=${{margin:'2px 0 6px'}}><input type="checkbox" checked=${!!sel.qr.invert} onChange=${e=>editQr(sel,{invert:e.target.checked})}/> Invert (burn the light squares, for dark materials like slate)</label>
+        <div className="meta" style=${{margin:'0 0 8px'}}>${sel.w0-2*sel.qr.quiet} × ${sel.w0-2*sel.qr.quiet} squares, each ${f3(sel.scale)} mm. Squares under about 0.5 mm get hard to scan: make it bigger, or use less text.</div>
+      </div>`:null}
       ${sel.type==='image'?html`<div className="refbox">
         <label className="check" style=${{margin:0}}><input type="checkbox" checked=${!!sel.reference} onChange=${e=>update(sel.id,{reference:e.target.checked,locked:e.target.checked?sel.locked:false,opacity:sel.opacity??60})}/>
           <b>Reference only</b> (shown for positioning, never burned)</label>
@@ -692,7 +710,8 @@ function App(){
       <${Num} label="X" value=${sel.x} step=${0.1} unit="mm" onChange=${v=>update(sel.id,{x:v})}/>
       <${Num} label="Y" value=${settings.origin==='bottom-left'?settings.bedH-sel.y-sel.h0*sel.scale:sel.y} step=${0.1} unit="mm"
         onChange=${v=>update(sel.id,{y:settings.origin==='bottom-left'?settings.bedH-v-sel.h0*sel.scale:v})}/>
-      ${sel.kind==='text'?html`<div className="meta" style=${{margin:'2px 0 4px'}}>Size ${f3(sel.w0)} × ${f3(sel.h0)} mm. Change it with Font size.</div>`
+      ${sel.kind==='qr'?html`<${Num} label="Size" value=${sel.w0*sel.scale} step=${1} min=${5} unit="mm" onChange=${v=>resize(sel,v/sel.w0)}/>`
+       :sel.kind==='text'?html`<div className="meta" style=${{margin:'2px 0 4px'}}>Size ${f3(sel.w0)} × ${f3(sel.h0)} mm. Change it with Font size.</div>`
        :sel.kind==='rect'||sel.kind==='ellipse'?html`
         <${Num} label="Width" value=${sel.shapeW} step=${0.1} min=${0.5} unit="mm" onChange=${v=>editShape(sel,{shapeW:v})}/>
         <${Num} label="Height" value=${sel.shapeH} step=${0.1} min=${0.5} unit="mm" onChange=${v=>editShape(sel,{shapeH:v})}/>
@@ -713,7 +732,7 @@ function App(){
         <button title="Duplicate (Ctrl+D)" onClick=${()=>duplicate(sel.id)}>Duplicate</button>
         <button className="danger" onClick=${()=>remove(sel.id)}>Delete</button>
       </div>
-      ${sel.type==='vector'&&!sel.maskOnly?(sayaFor===sel.id?html`<div className="sayabox">
+      ${sel.type==='vector'&&!sel.maskOnly&&sel.kind!=='qr'?(sayaFor===sel.id?html`<div className="sayabox">
         <div className="cardh">Make a saya</div>
         <div className="meta" style=${{margin:'0 0 6px'}}>From this blade outline: a top, a U-shaped middle and a bottom, all to cut.</div>
         <div className="lbl">Handle side (the mouth)</div>
@@ -738,7 +757,7 @@ function App(){
         <div className="seg mini" style=${{marginBottom:8}}>${[['follow','Follow the blade'],['rect','Rectangle']].map(([v,t])=>html`<button key=${v} className=${sayaOpt.shape===v?'on':''} onClick=${()=>setSayaOpt({shape:v})}>${t}</button>`)}</div>
         <div className="row"><button className="primary grow" onClick=${()=>createSaya(sel)}>Create saya layers</button><button onClick=${()=>setSayaFor(null)}>Cancel</button></div>
       </div>`:html`<button style=${{width:'100%',margin:'-4px 0 10px'}} title="Make the top, middle and bottom layers of a sheath from this blade outline" onClick=${()=>openSaya(sel)}>🗡 Make saya…</button>`):null}
-      ${sel.type==='vector'&&sel.paths.length>1&&!['text','rect','ellipse'].includes(sel.kind)?html`<div className="row" style=${{margin:'-4px 0 10px'}}>
+      ${sel.type==='vector'&&sel.paths.length>1&&!['text','rect','ellipse','qr'].includes(sel.kind)?html`<div className="row" style=${{margin:'-4px 0 10px'}}>
         <button className="grow" title="Put the outermost outlines in their own layer (to cut), and everything inside them in another (to engrave)" onClick=${()=>splitLayer(sel,'outlines')}>Separate outlines</button>
         <button className="grow" title="One layer per outline, with everything inside it, e.g. one per standee" onClick=${()=>splitLayer(sel,'parts')}>Break into parts</button>
       </div>`:null}

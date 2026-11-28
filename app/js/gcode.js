@@ -209,7 +209,8 @@ function generateGcode(objects,s){
         // sweep across the gaps between shapes on every row. Each one is a "shape" for Next shape.
         const S=SV(o.power), iv=Math.max(0.02,o.interval);
         const T=layerXf(o), toB=p=>p.pts.map(([px,py])=>T.f(px,py));
-        const groups=fillGroups(o.paths.filter(p=>fillable(p,o.scale)).map(toB));
+        const fillPolys=o.paths.filter(p=>fillable(p,o.scale)).map(toB);
+        const groups=o.kind==='qr'?(fillPolys.length?[fillPolys]:[]):fillGroups(fillPolys);   // a QR code is one dense pattern: sweep it whole
         const open=o.paths.filter(p=>!fillable(p,o.scale)).map(toB);
         const plans=groups.map(g=>fillPlans(scanFill(g,iv))).filter(v=>v[0].length);
         const many=plans.length+(open.length?1:0)>1;
