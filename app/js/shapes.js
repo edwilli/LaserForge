@@ -71,7 +71,7 @@ function parseSVG(text){
 
 /* ---------------- Image processing ---------------- */
 const rasterCache=new Map();
-function rasterKey(o,clip){return [o.id,o.w0*o.scale,o.h0*o.scale,o.rot||0,o.lpmm,o.dither,o.invert,o.brightness,o.contrast,
+function rasterKey(o,clip){return [o.id,o.w0*o.scale,o.h0*o.scale,o.rot||0,o.flipX?1:0,o.flipY?1:0,o.lpmm,o.dither,o.invert,o.brightness,o.contrast,
   clip?[clip.id,clip.x,clip.y,clip.scale,clip.rot||0,pathsId(clip.paths)].join(':'):'',clip?objectBounds(o).join(':'):''].join('|')}
 // clip: optional closed vector layer; the image is only engraved inside it.
 function getRaster(o,clip){
@@ -83,7 +83,8 @@ function getRaster(o,clip){
   const c=document.createElement('canvas'); c.width=cols; c.height=rows;
   const ctx=c.getContext('2d',{willReadFrequently:true});
   ctx.fillStyle='#fff'; ctx.fillRect(0,0,cols,rows); ctx.imageSmoothingQuality='high';
-  if(o.rot){ ctx.translate(cols/2,rows/2); ctx.rotate(o.rot*Math.PI/180); ctx.drawImage(o.img,-w*o.lpmm/2,-h*o.lpmm/2,w*o.lpmm,h*o.lpmm); ctx.setTransform(1,0,0,1,0,0); }
+  if(o.rot||o.flipX||o.flipY){ ctx.translate(cols/2,rows/2); ctx.rotate((o.rot||0)*Math.PI/180); ctx.scale(o.flipX?-1:1,o.flipY?-1:1);
+    ctx.drawImage(o.img,-w*o.lpmm/2,-h*o.lpmm/2,w*o.lpmm,h*o.lpmm); ctx.setTransform(1,0,0,1,0,0); }
   else ctx.drawImage(o.img,0,0,cols,rows);
   const px=ctx.getImageData(0,0,cols,rows).data; const d=new Float32Array(cols*rows);
   const C=o.contrast*2.55, cf=(259*(C+255))/(255*(259-C));

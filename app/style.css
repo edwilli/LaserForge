@@ -155,3 +155,4 @@ select.picker{max-width:200px}
 .previewbar .pvinfo b{color:var(--text);font-weight:600}
 .sayabox{border:1px solid var(--line);border-radius:8px;padding:10px;margin:-4px 0 10px;background:var(--panel2)}
 .sayabox .lbl{font-size:11px;color:var(--muted);margin:2px 0 4px}
+.rotb.on{border-color:var(--accent);color:var(--accent)}

@@ -109,10 +109,10 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     for(const o of drawOrder){
       const T=layerXf(o),w=T.w,h=T.h;
       if(o.type==='image'){
-        if(o.reference){ ctx.save(); ctx.globalAlpha=clamp((o.opacity??60)/100,0.05,1); ctx.translate(X(T.cx),Y(T.cy)); ctx.rotate(T.a);
+        if(o.reference){ ctx.save(); ctx.globalAlpha=clamp((o.opacity??60)/100,0.05,1); ctx.translate(X(T.cx),Y(T.cy)); ctx.rotate(T.a); ctx.scale(T.mx,T.my);
           ctx.drawImage(o.img,-w*k/2,-h*k/2,w*k,h*k); ctx.restore(); }
         else try{const R=getRaster(o,o.clipId!=null?objects.find(x=>x.id===o.clipId):null),[rx,ry]=objectBounds(o); ctx.imageSmoothingEnabled=R.cols<w*k; ctx.drawImage(R.preview,X(rx),Y(ry),R.cols/o.lpmm*k,R.rows/o.lpmm*k)}
-        catch(e){ctx.save();ctx.globalAlpha=.5;ctx.translate(X(T.cx),Y(T.cy));ctx.rotate(T.a);ctx.drawImage(o.img,-w*k/2,-h*k/2,w*k,h*k);ctx.restore()}
+        catch(e){ctx.save();ctx.globalAlpha=.5;ctx.translate(X(T.cx),Y(T.cy));ctx.rotate(T.a);ctx.scale(T.mx,T.my);ctx.drawImage(o.img,-w*k/2,-h*k/2,w*k,h*k);ctx.restore()}
       } else {
         const col=o.maskOnly?'#b48cff':o.mode==='fill'?css('--fill'):css('--cut');
         const trace=ps=>{ctx.beginPath(); for(const p of ps){p.pts.forEach(([px,py],i)=>{const [bx,by]=T.f(px,py),sx=X(bx),sy=Y(by); i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)})}};
