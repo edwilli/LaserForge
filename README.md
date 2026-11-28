@@ -61,6 +61,10 @@ encrypted. Don't expose the port to the internet.
 - **QR codes**: the QR tool (Q) places a code; type a link or any text (UTF-8) and change it any
   time. Error correction, quiet zone, size, and **invert** (burn the light squares, for dark
   materials like slate). Burned as one Fill pattern.
+- **Material test**: *🧪 Material test…* in the Job panel makes a grid of squares to find the right settings for a new
+  material. Fill: power down the rows, speed across the columns. Line: power down the rows, passes across, at one speed.
+  The values are engraved along the edges, and the squares burn lightest first. Afterwards click the best square on the
+  bed and press *Save as preset…*: the library form opens with that square's settings and the material filled in.
 - **Flip**: mirror a layer left–right or top–bottom, as it looks on the bed (images, vectors and
   text). With several layers selected the whole group mirrors, so they swap sides too. Saved with
   the project.
@@ -138,6 +142,7 @@ can import from the material library panel.
 | `app/js/dxf.js` | DXF import. |
 | `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
 | `app/js/qr.js` | QR codes (encoding by qrcode-generator, outlines merged with Clipper). |
+| `app/js/mattest.js` | Material test grid: the settings for each square, their order and the label layout. |
 | `app/js/saya.js` | The saya maker's geometry (offsets and booleans with Clipper). |
 | `app/js/preview.js` | Reading the G-code back into moves and drawing the preview. |
 | `app/js/library.js` | The material library panel. |

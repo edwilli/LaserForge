@@ -240,6 +240,28 @@ function App(){
     const hi=Math.max(...made.map(m=>across?m.y+m.h0:m.x+m.w0)), lim=across?settings.bedH:settings.bedW;
     addLog(`Made a saya from ${o.name}: top, middle and bottom (${(ox1-ox0).toFixed(1)} × ${(oy1-oy0).toFixed(1)} mm). ${o.name} is hidden so it isn't burned.`+
       pinNote+(hi>lim?' Some of it is off the bed: move it before burning.':''),hi>lim||(sayaOpt.pin&&!r.pin)?'er':'sy'); };
+  // ---- material test grid ----
+  const [testOpen,setTestOpen]=useState(false);
+  const [testOpt,setTestOptRaw]=useState(()=>({...TEST_DEFAULTS,...loadJSON('laserforge.mattest',{})}));
+  const setTestOpt=p=>setTestOptRaw(o=>{ const n={...o,...p}; saveJSON('laserforge.mattest',n); return n; });
+  const createTest=async()=>{
+    const o=testOpt; let font=null;
+    if(o.labels){ try{ font=await loadFont('roboto'); }catch(e){ return fail(e); } }
+    const geom={}, measure=t=>{ if(!geom[t]) geom[t]=textGeom(font,{text:t,fontSize:o.labelSize,lineHeight:1.2,align:'left'}); return {w:geom[t].w0,h:geom[t].h0}; };
+    const g=testGrid(o,measure);
+    const x0=10, y0=settings.origin==='bottom-left'?settings.bedH-10-g.h:10;   // near the origin corner
+    const fill=o.mode==='fill', r3=v=>+v.toFixed(3);
+    const labels=g.labels.map(l=>({id:nextId++,type:'vector',kind:'text',name:textName(l.text),text:l.text,font:'roboto',fontSize:o.labelSize,lineHeight:1.2,align:'left',
+      x:r3(x0+l.x),y:r3(y0+l.y),...geom[l.text],scale:1,...VEC,mode:'fill',speed:o.labelSpeed,power:o.labelPower,passes:1,interval:o.interval,testLabel:true}));
+    const cells=g.cells.map(c=>({id:nextId++,type:'vector',kind:'rect',name:c.name,x:r3(x0+c.x),y:r3(y0+c.y),shapeW:c.w,shapeH:c.h,radius:0,
+      ...VEC,...shapeGeom('rect',c.w,c.h,0),mode:fill?'fill':'line',speed:c.speed,power:c.power,passes:c.passes,interval:o.interval,
+      testCell:{material:o.material.trim(),thickness:o.thickness}}));
+    const made=[...labels,...cells];   // labels first, then the squares from lightest to darkest
+    setObjects(os=>[...os,...made]); setSelIds(made.map(m=>m.id)); setTestOpen(false);
+    const off=x0+g.w>settings.bedW||g.h+20>settings.bedH;
+    addLog(`Made a material test: ${g.cells.length} squares (${g.powers.length} power × ${g.cols.length} ${fill?'speed':'pass'} steps), ${g.w.toFixed(0)} × ${g.h.toFixed(0)} mm. `+
+      `They burn lightest first. Drag them all onto your material, Frame, then Start. Afterwards click the best square and press "Save as preset".`+
+      (off?' Some of it is off the bed: use fewer steps or smaller squares.':''),off?'er':'sy'); };
   /* Mirror layers left-right ('h') or top-bottom ('v') as they look on the bed: each layer is mirrored and,
      with several selected, they swap places across the group's middle. Rotation turns the other way. */
   const flipLayers=(ids,axis)=>{ const items=objects.filter(o=>ids.includes(o.id)&&!o.locked); if(!items.length) return;
@@ -703,6 +725,13 @@ function App(){
           <${Num} label="Opacity" value=${sel.opacity??60} step=${5} min=${5} max=${100} unit="%" onChange=${v=>update(sel.id,{opacity:v})}/>
           <label className="check"><input type="checkbox" checked=${!!sel.locked} onChange=${e=>update(sel.id,{locked:e.target.checked})}/> Lock (can't be dragged on the bed)</label>`:null}
       </div>`:null}
+      ${sel.testCell?html`<div className="testcell">
+        <div className="cardh">Material test square</div>
+        <div className="meta">${sel.power}% power · ${sel.speed} mm/min${sel.passes>1?` · ${sel.passes} passes`:''}${sel.mode==='fill'?` · ${sel.interval} mm interval`:''}</div>
+        <button className="primary" style=${{width:'100%',marginTop:6}} title="Save these settings to the material library"
+          onClick=${()=>{ setLibOpen(true); setForm({...newForm(sel),material:sel.testCell.material||'',thickness:sel.testCell.thickness?String(sel.testCell.thickness):'',
+            notes:`From a material test, ${new Date().toLocaleDateString()}`}); }}>Save as preset…</button>
+      </div>`:null}
       ${!sel.reference?html`<${PresetPicker} sel=${sel} presets=${presets} onAssign=${assignPreset} onSaveNew=${()=>{setLibOpen(true);setForm(newForm(sel,presets.find(x=>x.id===sel.presetId)))}}/>`:null}
       ${sel.type==='vector'?html`<div className="seg" style=${{marginBottom:8}}>
         <button className=${sel.mode==='line'?'on':''} onClick=${()=>update(sel.id,{mode:'line',speed:300,power:100,passes:1})}>Line (cut / score)</button>
@@ -809,6 +838,37 @@ function App(){
 
     <section>
       <h3>Job</h3>
+      ${testOpen?html`<div className="sayabox testbox">
+        <div className="cardh">Material test</div>
+        <div className="meta" style=${{margin:'0 0 6px'}}>A grid of squares, each with different settings, to find what works on a new material.</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['fill','Fill (engrave)'],['line','Line (cut / score)']].map(([v,t])=>html`<button key=${v} className=${testOpt.mode===v?'on':''} onClick=${()=>setTestOpt({mode:v})}>${t}</button>`)}</div>
+        <label className="field"><span>Material</span><input type="text" className="wide2" placeholder="optional, e.g. Walnut" value=${testOpt.material} onChange=${e=>setTestOpt({material:e.target.value})}/></label>
+        <${Num} label="Thickness" value=${+testOpt.thickness||0} step=${0.1} min=${0} unit="mm" onChange=${v=>setTestOpt({thickness:v?String(v):''})}/>
+        <div className="lbl">Power, down the rows</div>
+        <${Num} label="Power from" value=${testOpt.powerFrom} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerFrom:v})}/>
+        <${Num} label="Power to" value=${testOpt.powerTo} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerTo:v})}/>
+        <${Num} label="Power steps" value=${testOpt.powerSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({powerSteps:v})}/>
+        ${testOpt.mode==='fill'?html`
+          <div className="lbl">Speed, across the columns</div>
+          <${Num} label="Speed from" value=${testOpt.speedFrom} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({speedFrom:v})}/>
+          <${Num} label="Speed to" value=${testOpt.speedTo} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({speedTo:v})}/>
+          <${Num} label="Speed steps" value=${testOpt.speedSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({speedSteps:v})}/>
+          <${Num} label="Line interval" value=${testOpt.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>setTestOpt({interval:v})}/>`:html`
+          <div className="lbl">Passes, across the columns</div>
+          <${Num} label="Speed" value=${testOpt.lineSpeed} step=${50} min=${10} unit="mm/m" onChange=${v=>setTestOpt({lineSpeed:v})}/>
+          <${Num} label="Passes from" value=${testOpt.passesFrom} step=${1} min=${1} max=${20} unit="" onChange=${v=>setTestOpt({passesFrom:v})}/>
+          <${Num} label="Passes to" value=${testOpt.passesTo} step=${1} min=${1} max=${20} unit="" onChange=${v=>setTestOpt({passesTo:v})}/>`}
+        <div className="lbl">Layout</div>
+        <${Num} label="Square size" value=${testOpt.cell} step=${1} min=${2} unit="mm" onChange=${v=>setTestOpt({cell:v})}/>
+        <${Num} label="Gap" value=${testOpt.gap} step=${0.5} min=${0} unit="mm" onChange=${v=>setTestOpt({gap:v})}/>
+        <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!testOpt.labels} onChange=${e=>setTestOpt({labels:e.target.checked})}/> Engrave labels (the values along the edges)</label>
+        ${testOpt.labels?html`
+          <${Num} label="Label size" value=${testOpt.labelSize} step=${0.5} min=${1} unit="mm" onChange=${v=>setTestOpt({labelSize:v})}/>
+          <${Num} label="Label power" value=${testOpt.labelPower} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({labelPower:v})}/>
+          <${Num} label="Label speed" value=${testOpt.labelSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({labelSpeed:v})}/>`:null}
+        <div className="meta" style=${{margin:'2px 0 8px'}}>The squares burn lightest first, so you can stop early if the material scorches or flares.</div>
+        <div className="row"><button className="primary grow" onClick=${createTest}>Create test grid</button><button onClick=${()=>setTestOpen(false)}>Cancel</button></div>
+      </div>`:html`<button style=${{width:'100%',marginBottom:8}} title="Burn a grid of power and speed settings to find what works on a material" onClick=${()=>setTestOpen(true)}>🧪 Material test…</button>`}
       <div className="row">
         <button className="grow" disabled=${!burnable.length} onClick=${build}>Estimate</button>
         <button className="grow" disabled=${!burnable.length} onClick=${saveGcode}>Save G-code</button>
