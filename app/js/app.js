@@ -259,7 +259,7 @@ function App(){
     const made=[...labels,...cells];   // labels first, then the squares from lightest to darkest
     setObjects(os=>[...os,...made]); setSelIds(made.map(m=>m.id)); setTestOpen(false);
     const off=x0+g.w>settings.bedW||g.h+20>settings.bedH;
-    addLog(`Made a material test: ${g.cells.length} squares (${g.powers.length} power × ${g.cols.length} ${fill?'speed':'pass'} steps), ${g.w.toFixed(0)} × ${g.h.toFixed(0)} mm. `+
+    addLog(`Made a material test: ${g.cells.length} squares (${g.powers.length} power × ${g.speeds.length} speed steps${g.passes.length>1?`, ${g.passes.length} grids for ${g.passes.join(', ')} passes`:g.passes[0]>1?`, ${g.passes[0]} passes`:''}), ${g.w.toFixed(0)} × ${g.h.toFixed(0)} mm. `+
       `They burn lightest first. Drag them all onto your material, Frame, then Start. Afterwards click the best square and press "Save as preset".`+
       (off?' Some of it is off the bed: use fewer steps or smaller squares.':''),off?'er':'sy'); };
   /* Mirror layers left-right ('h') or top-bottom ('v') as they look on the bed: each layer is mirrored and,
@@ -848,16 +848,21 @@ function App(){
         <${Num} label="Power from" value=${testOpt.powerFrom} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerFrom:v})}/>
         <${Num} label="Power to" value=${testOpt.powerTo} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerTo:v})}/>
         <${Num} label="Power steps" value=${testOpt.powerSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({powerSteps:v})}/>
+        <div className="lbl">Speed, across the columns</div>
         ${testOpt.mode==='fill'?html`
-          <div className="lbl">Speed, across the columns</div>
           <${Num} label="Speed from" value=${testOpt.speedFrom} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({speedFrom:v})}/>
-          <${Num} label="Speed to" value=${testOpt.speedTo} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({speedTo:v})}/>
-          <${Num} label="Speed steps" value=${testOpt.speedSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({speedSteps:v})}/>
-          <${Num} label="Line interval" value=${testOpt.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>setTestOpt({interval:v})}/>`:html`
-          <div className="lbl">Passes, across the columns</div>
-          <${Num} label="Speed" value=${testOpt.lineSpeed} step=${50} min=${10} unit="mm/m" onChange=${v=>setTestOpt({lineSpeed:v})}/>
-          <${Num} label="Passes from" value=${testOpt.passesFrom} step=${1} min=${1} max=${20} unit="" onChange=${v=>setTestOpt({passesFrom:v})}/>
-          <${Num} label="Passes to" value=${testOpt.passesTo} step=${1} min=${1} max=${20} unit="" onChange=${v=>setTestOpt({passesTo:v})}/>`}
+          <${Num} label="Speed to" value=${testOpt.speedTo} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({speedTo:v})}/>`:html`
+          <${Num} label="Speed from" value=${testOpt.lineSpeedFrom} step=${50} min=${10} unit="mm/m" onChange=${v=>setTestOpt({lineSpeedFrom:v})}/>
+          <${Num} label="Speed to" value=${testOpt.lineSpeedTo} step=${50} min=${10} unit="mm/m" onChange=${v=>setTestOpt({lineSpeedTo:v})}/>`}
+        <${Num} label="Speed steps" value=${testOpt.speedSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({speedSteps:v})}/>
+        ${testOpt.mode==='fill'?html`<${Num} label="Line interval" value=${testOpt.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>setTestOpt({interval:v})}/>`:null}
+        <div className="lbl">Passes</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['fixed','Same for every square'],['grid','A grid per pass count']].map(([v,t])=>html`<button key=${v} className=${testOpt.passMode===v?'on':''} onClick=${()=>setTestOpt({passMode:v})}>${t}</button>`)}</div>
+        ${testOpt.passMode==='grid'?html`
+          <${Num} label="Passes from" value=${testOpt.passesFrom} step=${1} min=${1} max=${50} unit="" onChange=${v=>setTestOpt({passesFrom:v})}/>
+          <${Num} label="Passes to" value=${testOpt.passesTo} step=${1} min=${1} max=${50} unit="" onChange=${v=>setTestOpt({passesTo:v})}/>
+          <div className="meta" style=${{margin:'-4px 0 6px'}}>One grid for each pass count, side by side. Uses more material: ${Math.min(TEST_MAX,Math.abs((testOpt.passesTo|0)-(testOpt.passesFrom|0))+1)} grids.</div>`:html`
+          <${Num} label="Passes" value=${testOpt.passes} step=${1} min=${1} max=${50} unit="" onChange=${v=>setTestOpt({passes:v})}/>`}
         <div className="lbl">Layout</div>
         <${Num} label="Square size" value=${testOpt.cell} step=${1} min=${2} unit="mm" onChange=${v=>setTestOpt({cell:v})}/>
         <${Num} label="Gap" value=${testOpt.gap} step=${0.5} min=${0} unit="mm" onChange=${v=>setTestOpt({gap:v})}/>
