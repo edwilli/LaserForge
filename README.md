@@ -66,6 +66,13 @@ encrypted. Don't expose the port to the internet.
   or there is one grid per pass count, side by side. The values are engraved along the edges, and the squares burn
   lightest first. Afterwards click the best square on the bed and press *Save as preset…*: the library form opens with
   that square's settings and the material filled in.
+- **Box maker**: *📦 Box maker…* in the Job panel makes a box to your sizes (inside or outside), with each piece
+  on its own layer. **Wood**, finger-jointed: a *lid box* (the lid sits on top, held by a lip that fits inside), with
+  optional **rounded corners** where a living-hinge wall bends round the corners; a *drawer box* (a case and a drawer,
+  with a face and a finger notch); a *sliding-lid box* (liners and rails glued inside make the channel). Thickness,
+  clearance, kerf (joint tightness) and finger width are set in the form. **Cardboard / cardstock**: a one-piece
+  mailer tray with a tuck-in lid; the fold lines are a separate layer that burns first, scored at low power or
+  perforated.
 - **Flip**: mirror a layer left–right or top–bottom, as it looks on the bed (images, vectors and
   text). With several layers selected the whole group mirrors, so they swap sides too. Saved with
   the project.
@@ -144,6 +151,7 @@ can import from the material library panel.
 | `app/js/gcode.js` | Tabs, layer placement and clipping, and G-code for jobs, framing and spots. |
 | `app/js/qr.js` | QR codes (encoding by qrcode-generator, outlines merged with Clipper). |
 | `app/js/mattest.js` | Material test grid: the settings for each square, their order and the label layout. |
+| `app/js/boxes.js` | Box maker: finger joints from the box's faces, the living-hinge wall, the sliding-lid and drawer parts, the cardboard mailer. |
 | `app/js/saya.js` | The saya maker's geometry (offsets and booleans with Clipper). |
 | `app/js/preview.js` | Reading the G-code back into moves and drawing the preview. |
 | `app/js/library.js` | The material library panel. |

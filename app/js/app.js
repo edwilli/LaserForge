@@ -262,6 +262,35 @@ function App(){
     addLog(`Made a material test: ${g.cells.length} squares (${g.powers.length} power × ${g.speeds.length} speed steps${g.passes.length>1?`, ${g.passes.length} grids for ${g.passes.join(', ')} passes`:g.passes[0]>1?`, ${g.passes[0]} passes`:''}), ${g.w.toFixed(0)} × ${g.h.toFixed(0)} mm. `+
       `They burn lightest first. Drag them all onto your material, Frame, then Start. Afterwards click the best square and press "Save as preset".`+
       (off?' Some of it is off the bed: use fewer steps or smaller squares.':''),off?'er':'sy'); };
+  // ---- box maker ----
+  const [boxOpen,setBoxOpen]=useState(false);
+  const [boxOpt,setBoxOptRaw]=useState(()=>({...BOX_DEFAULTS,...loadJSON('laserforge.box',{})}));
+  const setBoxOpt=p=>setBoxOptRaw(o=>{ const n={...o,...p}; saveJSON('laserforge.box',n); return n; });
+  const createBox=()=>{
+    const o=boxOpt, card=o.material==='card'; let r;
+    try{ r=makeBox(o,settings.bedW-20); }catch(e){ return fail(e); }
+    // parts of one piece (a die line and its folds) stay together; pieces are packed in rows from the front-left
+    const groups=[]; for(const p of r.parts){ let g=groups.find(g=>g.key===p.group); if(!g) groups.push(g={key:p.group,parts:[]}); g.parts.push(p); }
+    for(const g of groups){ const [x0,y0,x1,y1]=bbox(g.parts.flatMap(p=>[...p.polys.flat(),...p.lines.flat()])); g.bb=[x0,y0]; g.w=x1-x0; g.h=y1-y0; }
+    const gap=4, maxW=settings.bedW-20; let cx=0,rowY=0,rowH=0;
+    for(const g of [...groups].sort((a,b)=>b.h-a.h)){ if(cx>0&&cx+g.w>maxW){ rowY+=rowH+gap; cx=0; rowH=0; } g.px=cx; g.py=rowY; cx+=g.w+gap; rowH=Math.max(rowH,g.h); }
+    const used=rowY+rowH, front=settings.origin==='bottom-left', made=[];
+    for(const g of groups) for(const p of g.parts){
+      const n=normalizePaths([...p.polys.map(pts=>({pts,closed:true})),...p.lines.map(pts=>({pts,closed:false}))]);
+      const gy=front?settings.bedH-10-g.py-g.h:10+g.py, fold=p.role==='fold';
+      const burn=card?(fold?(o.folds==='perforate'?{power:60,speed:600}:{power:15,speed:1500}):{power:60,speed:600}):{};
+      made.push({id:nextId++,type:'vector',kind:'path',name:p.name,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC,...burn,
+        x:+(10+g.px+n.minX-g.bb[0]).toFixed(3),y:+(gy+n.minY-g.bb[1]).toFixed(3)}); }
+    setObjects(os=>[...os,...made]); setSelIds(made.map(m=>m.id)); setBoxOpen(false);
+    const I=r.inside, f1=v=>+v.toFixed(1), how=card?' Score the folds first (that layer burns before the cut), fold up the walls, glue the flaps inside the side walls.'
+      :o.style==='slide'?' Glue a liner inside each side (standing on the bottom), then the rails along the top inside edges, using the lid as a spacer so it slides freely.'
+      :o.style==='drawer'?' Glue the drawer face onto the drawer front, its bottom edge level with the bottom of the case.'
+      :o.rounded?' Wrap the wall round the bottom, tabs into the notches; it bends at the slotted parts. Glue the lip centred under the lid.'
+      :' Glue the lip centred under the lid.';
+    const off=used+20>settings.bedH;
+    addLog(`Made a ${card?'mailer box':BOX_STYLES.find(s=>s[0]===o.style)[1].toLowerCase()} (${made.length} layers), ${f1(I.W)} × ${f1(I.D)} × ${f1(I.H)} mm inside.`+how+
+      (card?' Dial in the cut and fold settings on scrap first.':' Cut a corner on scrap first: if the joints are loose raise Kerf, if too tight lower it.')+
+      (off?' It doesn\'t all fit on the bed: move some pieces, or burn them in two goes.':''),off?'er':'sy'); };
   /* Mirror layers left-right ('h') or top-bottom ('v') as they look on the bed: each layer is mirrored and,
      with several selected, they swap places across the group's middle. Rotation turns the other way. */
   const flipLayers=(ids,axis)=>{ const items=objects.filter(o=>ids.includes(o.id)&&!o.locked); if(!items.length) return;
@@ -873,7 +902,40 @@ function App(){
           <${Num} label="Label speed" value=${testOpt.labelSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({labelSpeed:v})}/>`:null}
         <div className="meta" style=${{margin:'2px 0 8px'}}>The squares burn lightest first, so you can stop early if the material scorches or flares.</div>
         <div className="row"><button className="primary grow" onClick=${createTest}>Create test grid</button><button onClick=${()=>setTestOpen(false)}>Cancel</button></div>
-      </div>`:html`<button style=${{width:'100%',marginBottom:8}} title="Burn a grid of power and speed settings to find what works on a material" onClick=${()=>setTestOpen(true)}>🧪 Material test…</button>`}
+      </div>`:boxOpen?null:html`<div className="row" style=${{marginBottom:8}}>
+        <button className="grow" title="Burn a grid of power and speed settings to find what works on a material" onClick=${()=>setTestOpen(true)}>🧪 Material test…</button>
+        <button className="grow" title="Make a finger-jointed wooden box, or a folding cardboard mailer, to your sizes" onClick=${()=>setBoxOpen(true)}>📦 Box maker…</button></div>`}
+      ${boxOpen?html`<div className="sayabox boxbox">
+        <div className="cardh">Box maker</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['wood','Wood'],['card','Cardboard / cardstock']].map(([v,t])=>html`<button key=${v} className=${boxOpt.material===v?'on':''} onClick=${()=>setBoxOpt({material:v})}>${t}</button>`)}</div>
+        ${boxOpt.material==='wood'?html`
+          <div className="seg mini" style=${{marginBottom:8}}>${BOX_STYLES.map(([v,t])=>html`<button key=${v} className=${boxOpt.style===v?'on':''} onClick=${()=>setBoxOpt({style:v})}>${t}</button>`)}</div>
+          <div className="meta" style=${{margin:'0 0 6px'}}>${boxOpt.style==='lid'?'Finger-jointed box with a lid that sits on it, held by a lip that fits inside.'
+            :boxOpt.style==='drawer'?'A case open at the front, and a drawer that slides into it, with a face and a finger notch.'
+            :'The lid slides in from the front, in a channel made by liners and rails glued inside.'}</div>`
+          :html`<div className="meta" style=${{margin:'0 0 6px'}}>One-piece mailer tray with a tuck-in lid: a cut layer and a fold-line layer.</div>`}
+        <div className="lbl">Size</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['inside','Inside'],['outside','Outside']].map(([v,t])=>html`<button key=${v} className=${boxOpt.dims===v?'on':''} onClick=${()=>setBoxOpt({dims:v})}>${t}</button>`)}</div>
+        <${Num} label="Width" value=${boxOpt.w} step=${1} min=${5} unit="mm" onChange=${v=>setBoxOpt({w:v})}/>
+        <${Num} label="Depth" value=${boxOpt.d} step=${1} min=${5} unit="mm" onChange=${v=>setBoxOpt({d:v})}/>
+        <${Num} label="Height" value=${boxOpt.h} step=${1} min=${5} unit="mm" onChange=${v=>setBoxOpt({h:v})}/>
+        ${boxOpt.material==='wood'?html`
+          <${Num} label="Thickness" value=${boxOpt.t} step=${0.1} min=${0.5} unit="mm" onChange=${v=>setBoxOpt({t:v})}/>
+          ${boxOpt.style==='lid'?html`
+            <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!boxOpt.rounded} onChange=${e=>setBoxOpt({rounded:e.target.checked})}/> Rounded corners (living hinge)</label>
+            ${boxOpt.rounded?html`<${Num} label="Corner radius" value=${boxOpt.radius} step=${1} min=${3} unit="mm" onChange=${v=>setBoxOpt({radius:v})}/>
+              <div className="meta" style=${{margin:'-4px 0 6px'}}>The wall bends round the corners through rows of slits. Bigger corners bend more easily; 10 mm or more for 3 mm plywood.</div>`:null}`:null}
+          <${Num} label="Clearance" value=${boxOpt.clearance} step=${0.05} min=${0} unit="mm" onChange=${v=>setBoxOpt({clearance:v})}/>
+          <div className="meta" style=${{margin:'-4px 0 6px'}}>The gap for the ${boxOpt.style==='lid'?'lid lip':boxOpt.style==='drawer'?'drawer':'sliding lid'}: bigger is looser.</div>
+          <${Num} label="Kerf" value=${boxOpt.kerf} step=${0.01} min=${0} unit="mm" onChange=${v=>setBoxOpt({kerf:v})}/>
+          <div className="meta" style=${{margin:'-4px 0 6px'}}>The width the laser burns away. Higher makes the finger joints tighter.</div>
+          <${Num} label="Finger width" value=${boxOpt.finger} step=${1} min=${0} unit="mm" onChange=${v=>setBoxOpt({finger:v})}/>
+          <div className="meta" style=${{margin:'-4px 0 6px'}}>0 picks it from the thickness.</div>`:html`
+          <${Num} label="Thickness" value=${boxOpt.cardT} step=${0.1} min=${0.1} unit="mm" onChange=${v=>setBoxOpt({cardT:v})}/>
+          <div className="lbl">Fold lines</div>
+          <div className="seg mini" style=${{marginBottom:8}}>${[['score','Score (low power)'],['perforate','Perforate (dashes)']].map(([v,t])=>html`<button key=${v} className=${boxOpt.folds===v?'on':''} onClick=${()=>setBoxOpt({folds:v})}>${t}</button>`)}</div>`}
+        <div className="row"><button className="primary grow" onClick=${createBox}>Create box</button><button onClick=${()=>setBoxOpen(false)}>Cancel</button></div>
+      </div>`:null}
       <div className="row">
         <button className="grow" disabled=${!burnable.length} onClick=${build}>Estimate</button>
         <button className="grow" disabled=${!burnable.length} onClick=${saveGcode}>Save G-code</button>
