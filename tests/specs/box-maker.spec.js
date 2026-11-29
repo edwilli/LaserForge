@@ -130,3 +130,37 @@ test('a box too small for its walls is refused with a reason', async ({ page }) 
   await expect(page.locator('.console .log')).toContainText('inside height would be');
   await expect(page.locator('.obj')).toHaveCount(0);
 });
+
+test('3D preview: every style assembles to the size of the box, and the sliders open it', async ({ page }) => {
+  await H.openApp(page);
+  const r = await page.evaluate(() => {
+    const size = o => { const all = new THREE.Box3();
+      for (const p of box3dParts({ ...BOX_DEFAULTS, w: 80, d: 60, h: 40, t: 3, ...o }).parts) for (const g of p.geoms) { g.computeBoundingBox(); all.union(g.boundingBox); }
+      const v = all.getSize(new THREE.Vector3()); return [v.x, v.y, v.z].map(n => +n.toFixed(2)); };
+    return { lid: size({}), round: size({ rounded: true }), slide: size({ style: 'slide' }), drawer: size({ style: 'drawer' }), card: size({ material: 'card', cardT: 0.4 }) };
+  });
+  expect(r.lid).toEqual([86, 66, 46]);                  // walls, bottom, and the lid on top
+  expect(r.round).toEqual([86, 66, 46]);
+  expect(r.slide).toEqual([92, 66, 3 + 40 + 3 + 0.2 + 4]);   // liners inside the walls; bottom, cavity, lid channel, rail
+  expect(r.drawer).toEqual([92.2, 72.2, 49.2]);         // the case (drawer + clearance + top and bottom), plus the drawer face in front
+  expect(r.card[0]).toBeCloseTo(80.8, 1); expect(r.card[2]).toBeCloseTo(41.2, 1);
+
+  // in the app: the preview opens beside the form, follows its settings, and opens the box
+  await openBox(page);
+  await form(page).getByRole('button', { name: 'Wood', exact: true }).click();
+  await form(page).getByRole('button', { name: 'Drawer box', exact: true }).click();
+  await form(page).getByRole('button', { name: /Show 3D preview/ }).click();
+  await expect(page.locator('.box3d canvas')).toBeVisible();
+  await expect(page.locator('.box3dctl')).toContainText('Pull the drawer');
+  const shot1 = await page.locator('.box3dview').screenshot();
+  await page.locator('.box3dctl input').nth(1).fill('1');
+  const shot2 = await page.locator('.box3dview').screenshot();
+  expect(shot1.equals(shot2)).toBe(false);
+  await form(page).getByRole('button', { name: 'Sliding lid', exact: true }).click();
+  await expect(page.locator('.box3dctl')).toContainText('Slide the lid');
+  await setIn(page, 'Height', 2);
+  await expect(page.locator('.box3derr')).toContainText('inside height');
+  await page.locator('.box3dh .x').click();
+  await expect(page.locator('.box3d')).toHaveCount(0);
+  expect(page.errors).toEqual([]);
+});

@@ -159,3 +159,13 @@ select.picker{max-width:200px}
 .boxbox{margin:0 0 10px}
 .testcell{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin:0 0 10px;background:var(--panel2)}
 .rotb.on{border-color:var(--accent);color:var(--accent)}
+.box3d{position:absolute;top:12px;right:12px;width:min(560px,56%);height:min(520px,72%);display:flex;flex-direction:column;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.45);z-index:5;overflow:hidden}
+.box3dh{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.box3dh .meta{flex:1}
+.box3dh .x{padding:0 8px;font-size:16px;line-height:22px}
+.box3dview{flex:1;min-height:0;position:relative;background:radial-gradient(circle at 50% 40%,#2a2f38,#15181d);cursor:grab}
+.box3dview canvas{display:block}
+.box3derr{padding:8px 10px;color:var(--err,#f66)}
+.box3dctl{display:flex;gap:16px;padding:8px 10px;border-top:1px solid var(--line)}
+.box3dctl label{flex:1;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
