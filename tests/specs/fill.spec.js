@@ -20,16 +20,15 @@ async function stats(page) {
 test('separate shapes are filled one at a time: same area, far less travel', async ({ page }) => {
   await H.openApp(page);
   await fillLayer(page, 'islands.svg');
-  await page.locator('summary', { hasText: 'Machine settings' }).click(); await H.setField(page, 'Overscan', 0);   // travel here is about the hops between shapes, not the run-ups
   const s = await stats(page);
   // area / 0.1 mm rows: three squares (the middle one minus its 4x4 hole) + the overlapping pair (even-odd: 150)
   const area = 100 + (100 - 16) + 100 + 150;
   expect(s.burn).toBeGreaterThan(area / 0.1 * 0.98);
   expect(s.burn).toBeLessThan(area / 0.1 * 1.02);
   // Sweeping every row across all the shapes (the old way) travels over 6 m here: 100 rows x 60 mm of gaps.
-  // Shape by shape it's the trips to and from home, three hops between shapes, and the short hops across
-  // the hole and the overlap: well under 1 m.
-  expect(s.travel).toBeLessThan(1000);
+  // Shape by shape it's the trips to and from home, three hops between shapes, the short hops across the hole
+  // and the overlap (under 1 m), plus the overscan run-up and run-past on every row (about 6 mm a row).
+  expect(s.travel).toBeLessThan(4000);
   // four separate shapes (the overlapping pair is one), each one its own "shape" for Next shape
   expect(s.names).toEqual(['islands']);
   const g = (await H.saveGcode(page)).join('\n');
@@ -74,9 +73,12 @@ test('overscan: every fill row runs up to speed before the shape and past it aft
     expect(s0).toBe(0); expect(s1).toBe(0);
     expect(d0 * dir).toBeCloseTo(3, 2); expect(d1 * dir).toBeCloseTo(3, 2);
   }
-  // overscan 0 goes back to burning straight from the start of each row
-  await page.locator('summary', { hasText: 'Machine settings' }).click(); await H.setField(page, 'Overscan', 0);
-  const plain = rows(await H.saveGcode(page)).filter(r => r.some(([, s]) => s > 0));
-  expect(plain.every(r => r[0][1] > 0)).toBe(true);
+  // overscan 0 goes back to burning straight from the start of each row (machine settings are shared: put it back)
+  await page.locator('summary', { hasText: 'Machine settings' }).click();
+  await H.setField(page, 'Overscan', 0);
+  try {
+    const plain = rows(await H.saveGcode(page)).filter(r => r.some(([, s]) => s > 0));
+    expect(plain.every(r => r[0][1] > 0)).toBe(true);
+  } finally { await H.setField(page, 'Overscan', 3); }
   expect(page.errors).toEqual([]);
 });
