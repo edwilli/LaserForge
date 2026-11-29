@@ -244,15 +244,29 @@ function App(){
   const [testOpen,setTestOpen]=useState(false);
   const [testOpt,setTestOptRaw]=useState(()=>({...TEST_DEFAULTS,...loadJSON('laserforge.mattest',{})}));
   const setTestOpt=p=>setTestOptRaw(o=>{ const n={...o,...p}; saveJSON('laserforge.mattest',n); return n; });
+  const testImg=sel?.type==='image'?sel:null;
   const createTest=async()=>{
     const o=testOpt; let font=null;
     if(o.labels){ try{ font=await loadFont('roboto'); }catch(e){ return fail(e); } }
     const geom={}, measure=t=>{ if(!geom[t]) geom[t]=textGeom(font,{text:t,fontSize:o.labelSize,lineHeight:1.2,align:'left'}); return {w:geom[t].w0,h:geom[t].h0}; };
-    const g=testGrid(o,measure);
+    const img=o.mode==='image'?testImg:null;
+    if(o.mode==='image'&&!img) return fail(new Error('Select the image to test first: the test is made of copies of it.'));
+    const g=img?testImageGrid(o,img.h0/img.w0,img,measure):testGrid(o,measure);
     const x0=10, y0=settings.origin==='bottom-left'?settings.bedH-10-g.h:10;   // near the origin corner
     const fill=o.mode==='fill', r3=v=>+v.toFixed(3);
     const labels=g.labels.map(l=>({id:nextId++,type:'vector',kind:'text',name:textName(l.text),text:l.text,font:'roboto',fontSize:o.labelSize,lineHeight:1.2,align:'left',
       x:r3(x0+l.x),y:r3(y0+l.y),...geom[l.text],scale:1,...VEC,mode:'fill',speed:o.labelSpeed,power:o.labelPower,passes:1,interval:o.interval,testLabel:true}));
+    if(img){
+      const copies=g.cells.map(c=>{ const {presetId,presetLabel,clipId,...rest}=img;
+        return {...rest,id:nextId++,name:c.name,x:r3(x0+c.x),y:r3(y0+c.y),scale:c.w/img.w0,rot:0,hidden:false,locked:false,
+          lpmm:c.lpmm,dither:c.dither,power:c.power,testCell:{material:o.material.trim(),thickness:o.thickness}}; });
+      const made=[...copies,...labels];
+      setObjects(os=>[...os.map(x=>x.id===img.id?{...x,hidden:true}:x),...made]); setSelIds(made.map(m=>m.id)); setTestOpen(false);
+      const off=x0+g.w>settings.bedW||g.h+20>settings.bedH;
+      addLog(`Made an image test: ${copies.length} copies of ${img.name} (${g.res.join(', ')} lines/mm${o.imgRows==='dither'?', three ways of dithering':o.imgRows==='power'?`, ${g.rows.length} powers`:''}), ${g.w.toFixed(0)} × ${g.h.toFixed(0)} mm. `+
+        `${img.name} is hidden so it isn't burned. Afterwards click the copy that looks best and press "Save as preset".`+
+        (off?' Some of it is off the bed: use a smaller copy width or fewer steps.':''),off?'er':'sy');
+      return; }
     const cells=g.cells.map(c=>({id:nextId++,type:'vector',kind:'rect',name:c.name,x:r3(x0+c.x),y:r3(y0+c.y),shapeW:c.w,shapeH:c.h,radius:0,
       ...VEC,...shapeGeom('rect',c.w,c.h,0),mode:fill?'fill':'line',speed:c.speed,power:c.power,passes:c.passes,interval:o.interval,
       testCell:{material:o.material.trim(),thickness:o.thickness}}));
@@ -755,8 +769,8 @@ function App(){
           <label className="check"><input type="checkbox" checked=${!!sel.locked} onChange=${e=>update(sel.id,{locked:e.target.checked})}/> Lock (can't be dragged on the bed)</label>`:null}
       </div>`:null}
       ${sel.testCell?html`<div className="testcell">
-        <div className="cardh">Material test square</div>
-        <div className="meta">${sel.power}% power · ${sel.speed} mm/min${sel.passes>1?` · ${sel.passes} passes`:''}${sel.mode==='fill'?` · ${sel.interval} mm interval`:''}</div>
+        <div className="cardh">Material test ${sel.type==='image'?'image':'square'}</div>
+        <div className="meta">${sel.type==='image'?`${sel.lpmm} lines/mm · ${DITHER_SHORT[sel.dither]||sel.dither} · `:''}${sel.power}% power · ${sel.speed} mm/min${sel.passes>1?` · ${sel.passes} passes`:''}${sel.mode==='fill'?` · ${sel.interval} mm interval`:''}</div>
         <button className="primary" style=${{width:'100%',marginTop:6}} title="Save these settings to the material library"
           onClick=${()=>{ setLibOpen(true); setForm({...newForm(sel),material:sel.testCell.material||'',thickness:sel.testCell.thickness?String(sel.testCell.thickness):'',
             notes:`From a material test, ${new Date().toLocaleDateString()}`}); }}>Save as preset…</button>
@@ -870,9 +884,25 @@ function App(){
       ${testOpen?html`<div className="sayabox testbox">
         <div className="cardh">Material test</div>
         <div className="meta" style=${{margin:'0 0 6px'}}>A grid of squares, each with different settings, to find what works on a new material.</div>
-        <div className="seg mini" style=${{marginBottom:8}}>${[['fill','Fill (engrave)'],['line','Line (cut / score)']].map(([v,t])=>html`<button key=${v} className=${testOpt.mode===v?'on':''} onClick=${()=>setTestOpt({mode:v})}>${t}</button>`)}</div>
+        <div className="seg mini" style=${{marginBottom:8}}>${[['fill','Fill'],['line','Line'],['image','Image']].map(([v,t])=>html`<button key=${v} className=${testOpt.mode===v?'on':''} onClick=${()=>setTestOpt({mode:v})}>${t}</button>`)}</div>
         <label className="field"><span>Material</span><input type="text" className="wide2" placeholder="optional, e.g. Walnut" value=${testOpt.material} onChange=${e=>setTestOpt({material:e.target.value})}/></label>
         <${Num} label="Thickness" value=${+testOpt.thickness||0} step=${0.1} min=${0} unit="mm" onChange=${v=>setTestOpt({thickness:v?String(v):''})}/>
+        ${testOpt.mode==='image'?html`
+          <div className=${'meta'+(testImg?'':' warn')} style=${{margin:'0 0 6px'}}>${testImg?html`Copies of <b>${testImg.name}</b>, each at a different resolution. Its other settings (${testImg.speed} mm/min, ${testImg.power}% power) stay as they are.`
+            :'Select the image to test on the bed first: the test is made of copies of it.'}</div>
+          <div className="lbl">Resolution, across the columns</div>
+          <${Num} label="Lines/mm from" value=${testOpt.lpmmFrom} step=${1} min=${1} max=${30} unit="/mm" onChange=${v=>setTestOpt({lpmmFrom:v})}/>
+          <${Num} label="Lines/mm to" value=${testOpt.lpmmTo} step=${1} min=${1} max=${30} unit="/mm" onChange=${v=>setTestOpt({lpmmTo:v})}/>
+          <${Num} label="Resolution steps" value=${testOpt.lpmmSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({lpmmSteps:v})}/>
+          <div className="lbl">Down the rows</div>
+          <div className="seg mini" style=${{marginBottom:8}}>${[['none','One row'],['dither','Dithering'],['power','Power']].map(([v,t])=>html`<button key=${v} className=${testOpt.imgRows===v?'on':''} onClick=${()=>setTestOpt({imgRows:v})}>${t}</button>`)}</div>
+          ${testOpt.imgRows==='power'?html`
+            <${Num} label="Power from" value=${testOpt.powerFrom} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerFrom:v})}/>
+            <${Num} label="Power to" value=${testOpt.powerTo} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerTo:v})}/>
+            <${Num} label="Power steps" value=${testOpt.powerSteps} step=${1} min=${1} max=${TEST_MAX} unit="" onChange=${v=>setTestOpt({powerSteps:v})}/>`
+          :testOpt.imgRows==='dither'?html`<div className="meta" style=${{margin:'-4px 0 6px'}}>Dither, Grayscale and Threshold, one row each.</div>`:null}
+          <div className="lbl">Layout</div>
+          <${Num} label="Copy width" value=${testOpt.imgWidth} step=${5} min=${5} unit="mm" onChange=${v=>setTestOpt({imgWidth:v})}/>`:html`
         <div className="lbl">Power, down the rows</div>
         <${Num} label="Power from" value=${testOpt.powerFrom} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerFrom:v})}/>
         <${Num} label="Power to" value=${testOpt.powerTo} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({powerTo:v})}/>
@@ -892,16 +922,17 @@ function App(){
           <${Num} label="Passes to" value=${testOpt.passesTo} step=${1} min=${1} max=${50} unit="" onChange=${v=>setTestOpt({passesTo:v})}/>
           <div className="meta" style=${{margin:'-4px 0 6px'}}>One grid for each pass count, side by side. Uses more material: ${Math.min(TEST_MAX,Math.abs((testOpt.passesTo|0)-(testOpt.passesFrom|0))+1)} grids.</div>`:html`
           <${Num} label="Passes" value=${testOpt.passes} step=${1} min=${1} max=${50} unit="" onChange=${v=>setTestOpt({passes:v})}/>`}
-        <div className="lbl">Layout</div>
-        <${Num} label="Square size" value=${testOpt.cell} step=${1} min=${2} unit="mm" onChange=${v=>setTestOpt({cell:v})}/>
+`}
+        ${testOpt.mode!=='image'?html`<div className="lbl">Layout</div>
+        <${Num} label="Square size" value=${testOpt.cell} step=${1} min=${2} unit="mm" onChange=${v=>setTestOpt({cell:v})}/>`:null}
         <${Num} label="Gap" value=${testOpt.gap} step=${0.5} min=${0} unit="mm" onChange=${v=>setTestOpt({gap:v})}/>
         <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!testOpt.labels} onChange=${e=>setTestOpt({labels:e.target.checked})}/> Engrave labels (the values along the edges)</label>
         ${testOpt.labels?html`
           <${Num} label="Label size" value=${testOpt.labelSize} step=${0.5} min=${1} unit="mm" onChange=${v=>setTestOpt({labelSize:v})}/>
           <${Num} label="Label power" value=${testOpt.labelPower} step=${5} min=${0} max=${100} unit="%" onChange=${v=>setTestOpt({labelPower:v})}/>
           <${Num} label="Label speed" value=${testOpt.labelSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setTestOpt({labelSpeed:v})}/>`:null}
-        <div className="meta" style=${{margin:'2px 0 8px'}}>The squares burn lightest first, so you can stop early if the material scorches or flares.</div>
-        <div className="row"><button className="primary grow" onClick=${createTest}>Create test grid</button><button onClick=${()=>setTestOpen(false)}>Cancel</button></div>
+        <div className="meta" style=${{margin:'2px 0 8px'}}>${testOpt.mode==='image'?'The copies burn lightest first, then the labels.':'The squares burn lightest first, so you can stop early if the material scorches or flares.'}</div>
+        <div className="row"><button className="primary grow" disabled=${testOpt.mode==='image'&&!testImg} onClick=${createTest}>Create test grid</button><button onClick=${()=>setTestOpen(false)}>Cancel</button></div>
       </div>`:boxOpen?null:html`<div className="row" style=${{marginBottom:8}}>
         <button className="grow" title="Burn a grid of power and speed settings to find what works on a material" onClick=${()=>setTestOpen(true)}>🧪 Material test…</button>
         <button className="grow" title="Make a finger-jointed wooden box, or a folding cardboard mailer, to your sizes" onClick=${()=>setBoxOpen(true)}>📦 Box maker…</button></div>`}

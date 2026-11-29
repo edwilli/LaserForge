@@ -66,6 +66,9 @@ encrypted. Don't expose the port to the internet.
   or there is one grid per pass count, side by side. The values are engraved along the edges, and the squares burn
   lightest first. Afterwards click the best square on the bed and press *Save as preset…*: the library form opens with
   that square's settings and the material filled in.
+  **Image** mode tests resolution: select an image first, and the test is copies of it at several lines/mm across the
+  columns, with an optional row per dithering mode or per power. The original is hidden so it isn't burned; click the
+  best copy and save it as an image preset.
 - **Box maker**: *📦 Box maker…* in the Job panel makes a box to your sizes (inside or outside), with each piece
   on its own layer. **Wood**, finger-jointed: a *lid box* (the lid sits on top, held by a lip that fits inside), with
   optional **rounded corners** where a living-hinge wall bends round the corners; a *drawer box* (a case and a drawer,

@@ -49,7 +49,7 @@ test('Fill: power rows × speed columns, labelled, burned lightest first', async
 test('a grid per pass count: Line grids side by side, headed by their pass count, lightest first overall', async ({ page }) => {
   await H.openApp(page);
   await page.getByRole('button', { name: /Material test/ }).click();
-  await box(page).getByRole('button', { name: 'Line (cut / score)' }).click();
+  await box(page).getByRole('button', { name: 'Line', exact: true }).click();
   await setIn(page, 'Power from', 50); await setIn(page, 'Power to', 100); await setIn(page, 'Power steps', 2);
   await setIn(page, 'Speed from', 200); await setIn(page, 'Speed to', 400); await setIn(page, 'Speed steps', 2);
   await box(page).getByRole('button', { name: 'A grid per pass count' }).click();
@@ -87,5 +87,45 @@ test('the same passes for every square, and no labels when switched off', async 
   expect(layers).toEqual(['Test 20% · 5000 · ×2', 'Test 20% · 1000 · ×2', 'Test 100% · 5000 · ×2', 'Test 100% · 1000 · ×2']);
   const g = await H.saveGcode(page);
   expect(g.filter(l => l.startsWith('; --- Test ')).every(l => /\(fill\) .* passes 2$/.test(l))).toBe(true);
+  expect(page.errors).toEqual([]);
+});
+
+test('Image: copies of the selected image at each resolution, a row per dithering, saved as an image preset', async ({ page }) => {
+  await H.openApp(page);
+  await page.getByRole('button', { name: /Material test/ }).click();
+  await box(page).getByRole('button', { name: 'Image', exact: true }).click();
+  await expect(box(page).getByRole('button', { name: 'Create test grid' })).toBeDisabled();   // nothing to copy yet
+  await page.locator('.testbox').getByRole('button', { name: 'Cancel' }).click();
+  await H.addImage(page, 'blade.png', { width: 60, x: 20, y: 20, resolution: 5 });
+  await page.getByRole('button', { name: /Material test/ }).click();
+  await box(page).locator('input.wide2').fill('Maple');
+  await expect(box(page)).toContainText('Copies of blade');
+  await setIn(page, 'Lines/mm from', 6); await setIn(page, 'Lines/mm to', 10); await setIn(page, 'Resolution steps', 3);
+  await box(page).getByRole('button', { name: 'Dithering', exact: true }).click();
+  await setIn(page, 'Copy width', 20);
+  await box(page).getByRole('button', { name: 'Create test grid' }).click();
+  await expect(box(page)).toHaveCount(0);
+
+  const names = await page.evaluate(() => [...document.querySelectorAll('.obj .nm')].map(e => e.textContent));
+  const tests = names.filter(n => n.startsWith('Test '));
+  expect(tests).toHaveLength(9);
+  for (const n of ['Test 6/mm · Dither', 'Test 8/mm · Grayscale', 'Test 10/mm · Threshold']) expect(tests).toContain(n);
+  await expect(page.locator('.obj.off .nm')).toHaveText(['blade']);   // the original is hidden so it isn't burned
+  const g = await H.saveGcode(page);
+  const heads = g.filter(l => l.startsWith('; --- Test '));
+  expect(heads).toHaveLength(9);
+  expect(heads.every(l => /\(image\)/.test(l))).toBe(true);
+  expect(g.some(l => l.startsWith('; --- “6/mm”'))).toBe(true);   // labelled
+
+  await page.locator('.obj', { hasText: 'Test 8/mm · Grayscale' }).click();
+  await expect(page.locator('.testcell')).toContainText('8 lines/mm · Grayscale');
+  await page.locator('.testcell').getByRole('button', { name: 'Save as preset…' }).click();
+  const form = page.locator('.lib .card');
+  await expect(form.locator('input.wide2').first()).toHaveValue('Maple');
+  await form.getByRole('button', { name: 'Save preset' }).click();
+  const maple = () => page.evaluate(() => fetch('/api/presets').then(r => r.json())).then(l => l.filter(p => p.material === 'Maple'));
+  await expect.poll(async () => (await maple()).length).toBe(1);
+  const [p] = await maple();
+  expect([p.material, p.op, p.lpmm, p.dither]).toEqual(['Maple', 'image', 8, 'grayscale']);
   expect(page.errors).toEqual([]);
 });

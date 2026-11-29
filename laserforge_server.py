@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-VERSION = "0.35"   # the only place the version is set; the page gets it from here
+VERSION = "0.36"   # the only place the version is set; the page gets it from here
 
 
 def arg_value(name, default=None):
