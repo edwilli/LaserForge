@@ -10,6 +10,12 @@ const BOX_STYLES=[['lid','Lid box'],['drawer','Drawer box'],['slide','Sliding li
 const closeP=p=>p.length&&(p[0][0]!==p[p.length-1][0]||p[0][1]!==p[p.length-1][1])?[...p,p[0].slice()]:p;
 const rectP=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]];
 const circleP=(cx,cy,r,n=64)=>[...Array(n+1)].map((_,i)=>[cx+r*Math.cos(i/n*2*Math.PI),cy+r*Math.sin(i/n*2*Math.PI)]);
+// Where a flat part sits in the assembled box (x right, y front to back, z up): the point (a,b) of the
+// drawing at depth w into the sheet is at o + a*eu + b*ev + w*ek. The drawing's y runs down, so ev points
+// down the face: a face spanning v0..V1 on axis v is placed at V1.
+const E3=[[1,0,0],[0,1,0],[0,0,1]];
+const placeAt=(u,U0,v,V1,k,k0,off=[0,0,0])=>{ const o=[0,0,0]; o[u]+=U0; o[v]+=V1; o[k]+=k0;
+  return {o:o.map((x,i)=>x+off[i]),eu:E3[u],ev:E3[v].map(x=>-x),ek:E3[k]}; };
 const toCl=polys=>polys.map(p=>clIn(p));
 const fromCl=paths=>clOut(paths).map(closeP);
 // union of `add`, minus `cut`, then grown by kerf/2 so the burned part comes out at its drawn size
@@ -58,11 +64,12 @@ function fingerFace(P,faces,t,finger){
   }
   // to 2D: u across, v up (so it is drawn the right way up)
   const [U0,U1]=P.box[u],[V0,V1]=P.box[v], flip=p=>p.map(([a,b])=>[a-U0,V1-b]);
-  return {base:rectP(U0,V0,U1,V1),cut,flip};
+  return {base:rectP(U0,V0,U1,V1),cut,flip,u,v,U0,V1};
 }
-function fingerParts(faces,t,finger,kerf,prefix){
+function fingerParts(faces,t,finger,kerf,prefix,off,anim){
   return faces.map(P=>{ const f=fingerFace(P,faces,t,finger);
-    return {group:prefix+P.name,name:`${prefix}${P.name}`,role:'cut',polys:solid([f.base],f.cut,kerf).map(f.flip),lines:[]}; });
+    return {group:prefix+P.name,name:`${prefix}${P.name}`,role:'cut',polys:solid([f.base],f.cut,kerf).map(f.flip),lines:[],
+      place:placeAt(f.u,f.U0,f.v,f.V1,P.n,P.box[P.n][0],off),anim}; });
 }
 const boxFaces=(X,Y,Z,{top=false,front=true,frontZ=Z}={})=>{
   const t=boxFaces.t, F=[];
@@ -73,7 +80,7 @@ const boxFaces=(X,Y,Z,{top=false,front=true,frontZ=Z}={})=>{
   F.push({name:'left side',n:0,pri:1,box:[[0,t],[0,Y],[0,Z]]});
   F.push({name:'right side',n:0,pri:1,box:[[X-t,X],[0,Y],[0,Z]]});
   return F; };
-const plate=(name,w,h,kerf,cut=[])=>({group:name,name,role:'cut',polys:solid([rectP(0,0,w,h)],cut,kerf),lines:[]});
+const plate=(name,w,h,kerf,place,anim)=>({group:name,name,role:'cut',polys:solid([rectP(0,0,w,h)],[],kerf),lines:[],place,anim});
 
 /* ---- living hinge ---- straight slits across the strip, in columns `pitch` apart; odd columns stop short
    of both edges, even columns run off the edges, offset by half a slit, so the strip bends. */
@@ -93,17 +100,18 @@ function lidBox(o,I){
   const t=o.t,c=o.clearance,k=o.kerf,f=o.finger||Math.max(4,2.5*t);
   const X=I.W+2*t,Y=I.D+2*t,Z=I.H+t; boxFaces.t=t;
   return [...fingerParts(boxFaces(X,Y,Z),t,f,k,'Box '),
-    plate('Box lid',X,Y,k), plate('Box lid lip (glue under the lid, centred)',I.W-2*c,I.D-2*c,k)];
+    plate('Box lid',X,Y,k,placeAt(0,0,1,Y,2,Z),'lid'),
+    plate('Box lid lip (glue under the lid, centred)',I.W-2*c,I.D-2*c,k,placeAt(0,t+c,1,Y-t-c,2,Z-t),'lid')];
 }
 function roundedBox(o,I,maxLen){
   const t=o.t,c=o.clearance,k=o.kerf,f=o.finger||Math.max(4,2.5*t);
   const X=I.W+2*t,Y=I.D+2*t,H=I.H, r=Math.max(t+1,Math.min(o.radius,Math.min(X,Y)/2));
   const rc=r-t/2, A=Math.PI/2*rc, Lx=X-2*r, Ly=Y-2*r, ext=2;   // centreline arcs; hinge runs 2 mm past each arc
   // walk the wall's centreline clockwise from the middle of the back; straights know where they are on the plate
-  const S=[{line:1,len:Lx/2,p:[X/2,0],d:[1,0],nrm:[0,1],ends:['seam','arc']},{arc:1,len:A},
-    {line:1,len:Ly,p:[X,r],d:[0,1],nrm:[-1,0],ends:['arc','arc']},{arc:1,len:A},
-    {line:1,len:Lx/2,p:[X-r,Y],d:[-1,0],nrm:[0,-1],ends:['arc','seam']},{line:1,len:Lx/2,p:[X/2,Y],d:[-1,0],nrm:[0,-1],ends:['seam','arc']},{arc:1,len:A},
-    {line:1,len:Ly,p:[0,Y-r],d:[0,-1],nrm:[1,0],ends:['arc','arc']},{arc:1,len:A},
+  const S=[{line:1,len:Lx/2,p:[X/2,0],d:[1,0],nrm:[0,1],ends:['seam','arc']},{arc:1,len:A,c:[X-r,r],a0:-90,rc},
+    {line:1,len:Ly,p:[X,r],d:[0,1],nrm:[-1,0],ends:['arc','arc']},{arc:1,len:A,c:[X-r,Y-r],a0:0,rc},
+    {line:1,len:Lx/2,p:[X-r,Y],d:[-1,0],nrm:[0,-1],ends:['arc','seam']},{line:1,len:Lx/2,p:[X/2,Y],d:[-1,0],nrm:[0,-1],ends:['seam','arc']},{arc:1,len:A,c:[r,Y-r],a0:90,rc},
+    {line:1,len:Ly,p:[0,Y-r],d:[0,-1],nrm:[1,0],ends:['arc','arc']},{arc:1,len:A,c:[r,r],a0:180,rc},
     {line:1,len:Lx/2,p:[r,0],d:[1,0],nrm:[0,1],ends:['arc','seam']}];
   let s=0; for(const q of S){ q.s0=s; s+=q.len; q.s1=s; } const total=s;
   const tabs=[], notches=[], flex=[];
@@ -122,35 +130,44 @@ function roundedBox(o,I,maxLen){
     for(const [x0,x1] of tabs) if(x0>=a-1e-6&&x1<=b+1e-6) add.push(rectP(x0-a,H-0.01,x1-a,H+t));
     const lines=[]; for(const [x0,x1] of flex){ const lo=Math.max(a,x0),hi=Math.min(b,x1); if(hi>lo) lines.push(...hingeLines(lo-a,hi-a,H)); }
     const name=cuts.length===1?'Box wall (bends round the corners)':`Box wall ${i+1} of 2 (bends round the corners)`;
-    return {group:name,name,role:'cut',polys:solid(add,[],k),lines}; });
+    return {group:name,name,role:'cut',polys:solid(add,[],k),lines,
+      bend:{S,from:a,to:b,t,Y,z0:t,z1:H+t,tabs:tabs.filter(([x0,x1])=>x0>=a-1e-6&&x1<=b+1e-6)}}; });
   const rr=(w,h,rad)=>closeP(roundedRect(w,h,rad));
-  return [{group:'Box bottom',name:'Box bottom',role:'cut',polys:solid([rr(X,Y,r)],notches,k),lines:[]},...walls,
-    {group:'Box lid',name:'Box lid',role:'cut',polys:solid([rr(X,Y,r)],[],k),lines:[]},
-    {group:'Box lid lip',name:'Box lid lip (glue under the lid, centred)',role:'cut',polys:solid([rr(X-2*t-2*c,Y-2*t-2*c,Math.max(0.5,r-t-c))],[],k),lines:[]}];
+  const Z=H+t;
+  return [{group:'Box bottom',name:'Box bottom',role:'cut',polys:solid([rr(X,Y,r)],notches,k),lines:[],place:placeAt(0,0,1,Y,2,0)},...walls,
+    {group:'Box lid',name:'Box lid',role:'cut',polys:solid([rr(X,Y,r)],[],k),lines:[],place:placeAt(0,0,1,Y,2,Z),anim:'lid'},
+    {group:'Box lid lip',name:'Box lid lip (glue under the lid, centred)',role:'cut',polys:solid([rr(X-2*t-2*c,Y-2*t-2*c,Math.max(0.5,r-t-c))],[],k),lines:[],
+      place:placeAt(0,t+c,1,Y-t-c,2,Z-t),anim:'lid'}];
 }
 function slideBox(o,I){
   const t=o.t,c=o.clearance,k=o.kerf,f=o.finger||Math.max(4,2.5*t),rh=railH(t);
   const X=I.W+4*t,Y=I.D+2*t,Zf=t+I.H,Z=Zf+t+c+rh; boxFaces.t=t;
   const lw=X-2*t-c, ll=Y-t-c, nr=Math.min(7,lw/6);
   return [...fingerParts(boxFaces(X,Y,Z,{frontZ:Zf}),t,f,k,'Box '),
-    plate('Box liner 1 (inside the left side)',I.D,I.H,k), plate('Box liner 2 (inside the right side)',I.D,I.H,k),
-    plate('Box side rail 1',Y-t,rh,k), plate('Box side rail 2',Y-t,rh,k), plate('Box back rail',I.W,rh,k),
-    {group:'Box lid',name:'Box sliding lid (notch at the front)',role:'cut',polys:solid([rectP(0,0,lw,ll)],[circleP(lw/2,ll,nr)],k),lines:[]}];
+    plate('Box liner 1 (inside the left side)',I.D,I.H,k,placeAt(1,t,2,t+I.H,0,t)), plate('Box liner 2 (inside the right side)',I.D,I.H,k,placeAt(1,t,2,t+I.H,0,X-2*t)),
+    plate('Box side rail 1',Y-t,rh,k,placeAt(1,0,2,Z,0,t)), plate('Box side rail 2',Y-t,rh,k,placeAt(1,0,2,Z,0,X-2*t)),
+    plate('Box back rail',I.W,rh,k,placeAt(0,2*t,2,Z,1,Y-2*t)),
+    {group:'Box lid',name:'Box sliding lid (notch at the front)',role:'cut',polys:solid([rectP(0,0,lw,ll)],[circleP(lw/2,ll,nr)],k),lines:[],
+      place:placeAt(0,t+c/2,1,ll,2,Zf),anim:'slide',travel:ll*0.85}];
 }
 function drawerBox(o,I){
   const t=o.t,c=o.clearance,k=o.kerf,f=o.finger||Math.max(4,2.5*t); boxFaces.t=t;
   const dx=I.W+2*t,dy=I.D+2*t,dz=I.H+t, X=dx+c+2*t,Y=dy+c+t,Z=dz+c+2*t, nr=Math.min(10,Z/4,X/6);
-  return [...fingerParts(boxFaces(X,Y,Z,{top:true,front:false}),t,f,k,'Case '),
-    ...fingerParts(boxFaces(dx,dy,dz),t,f,k,'Drawer '),
-    {group:'Drawer face',name:'Drawer face (glue on the drawer front)',role:'cut',polys:solid([rectP(0,0,X,Z)],[circleP(X/2,0,nr)],k),lines:[]}];
+  const caseFaces=boxFaces(X,Y,Z,{top:true,front:false}), drawerFaces=boxFaces(dx,dy,dz), travel=dy*0.8;
+  return [...fingerParts(caseFaces,t,f,k,'Case '),
+    ...fingerParts(drawerFaces,t,f,k,'Drawer ',[t+c/2,0,t],'drawer').map(p=>({...p,travel})),
+    {group:'Drawer face',name:'Drawer face (glue on the drawer front)',role:'cut',polys:solid([rectP(0,0,X,Z)],[circleP(X/2,0,nr)],k),lines:[],
+      place:placeAt(0,0,2,Z,1,-t),anim:'drawer',travel}];
 }
 
+const mailerSizes=(L,W,H,tc)=>{ const T=Math.max(6,Math.min(H-2,H*0.7));
+  return {T,Wl:W+tc,Hb:H+tc,g:Math.min(W*0.45,25),dh:Math.min(H-1,20),e:0.6,tw:L-2*tc-1,tr:Math.min(T/2,8)}; };
 /* ---- card: mailer tray with a tuck lid ---- one piece: cut outline plus fold lines. */
 function mailer(o,I){
   const L=I.W,W=I.D,H=I.H,tc=o.cardT;
-  const T=Math.max(6,Math.min(H-2,H*0.7)), Wl=W+tc, Hb=H+tc, g=Math.min(W*0.45,25), dh=Math.min(H-1,20), e=0.6;
+  const {T,Wl,Hb,g,dh,e,tw,tr}=mailerSizes(L,W,H,tc);
   const yl=T, yb0=yl+Wl, yb=yb0+Hb, yf=yb+W, y1=yf+H;
-  const tw=L-2*tc-1, tx=(L-tw)/2, tr=Math.min(T/2,8);
+  const tx=(L-tw)/2;
   const add=[], tap=(x0,y0,x1,y1,w,side,taper)=>{   // a flap on a vertical fold at x0..: trapezoid outward
     const s=side, a=[x0,y0+e], b=[x0+s*w,y0+taper], c2=[x0+s*w,y1-taper], d=[x0,y1-e]; return closeP([a,b,c2,d]); };
   // tuck flap with rounded far corners
@@ -181,7 +198,7 @@ function makeBox(opt,maxLen=380){
   if(!(t>0)) throw new Error('Set the material thickness.');
   for(const [v,nm] of [[I.W,'width'],[I.D,'depth'],[I.H,'height']])
     if(!(v>=Math.max(5,3*t))) throw new Error(`The inside ${nm} would be ${v.toFixed(1)} mm: make the box bigger${o.dims==='outside'?' (outside sizes include the walls and lid)':''}.`);
-  if(o.material==='card') return {parts:mailer(o,I),inside:I};
+  if(o.material==='card') return {parts:mailer(o,I),inside:I,card:{L:I.W,W:I.D,H:I.H,tc:o.cardT,...mailerSizes(I.W,I.D,I.H,o.cardT)}};
   const parts=o.style==='slide'?slideBox(o,I):o.style==='drawer'?drawerBox(o,I):o.rounded?roundedBox(o,I,maxLen):lidBox(o,I);
-  return {parts,inside:I};
+  return {parts,inside:I,t:o.t};
 }

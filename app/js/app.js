@@ -263,7 +263,7 @@ function App(){
       `They burn lightest first. Drag them all onto your material, Frame, then Start. Afterwards click the best square and press "Save as preset".`+
       (off?' Some of it is off the bed: use fewer steps or smaller squares.':''),off?'er':'sy'); };
   // ---- box maker ----
-  const [boxOpen,setBoxOpen]=useState(false);
+  const [boxOpen,setBoxOpen]=useState(false), [box3d,setBox3d]=useState(false);
   const [boxOpt,setBoxOptRaw]=useState(()=>({...BOX_DEFAULTS,...loadJSON('laserforge.box',{})}));
   const setBoxOpt=p=>setBoxOptRaw(o=>{ const n={...o,...p}; saveJSON('laserforge.box',n); return n; });
   const createBox=()=>{
@@ -676,7 +676,7 @@ function App(){
     </section>
   </aside>
 
-  <${BedCanvas} preview=${pv} previewBar=${pv?html`<${PreviewBar} pv=${pv} setPv=${setPv}/>`:null} settings=${settings} objects=${objects} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
+  <${BedCanvas} overlay=${boxOpen&&box3d?html`<${Box3D} opt=${boxOpt} onClose=${()=>setBox3d(false)}/>`:null} preview=${pv} previewBar=${pv?html`<${PreviewBar} pv=${pv} setPv=${setPv}/>`:null} settings=${settings} objects=${objects} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
      tool=${tool} setTool=${setTool} onCreate=${createShape} onTab=${toggleTab} alignMarks=${alignMarks} onPick=${pickAlign}
      measure=${measure} setMeasure=${setMeasure} measureCard=${measureCard} onTransform=${transformLayer} onCurve=${editCurve}
      onSelect=${setSelIds} onToggle=${toggleSel} onMove=${(starts,dx,dy,t)=>moveMany(starts,dx,dy,`drag:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
@@ -934,6 +934,7 @@ function App(){
           <${Num} label="Thickness" value=${boxOpt.cardT} step=${0.1} min=${0.1} unit="mm" onChange=${v=>setBoxOpt({cardT:v})}/>
           <div className="lbl">Fold lines</div>
           <div className="seg mini" style=${{marginBottom:8}}>${[['score','Score (low power)'],['perforate','Perforate (dashes)']].map(([v,t])=>html`<button key=${v} className=${boxOpt.folds===v?'on':''} onClick=${()=>setBoxOpt({folds:v})}>${t}</button>`)}</div>`}
+        <button style=${{width:'100%',margin:'2px 0 8px'}} className=${box3d?'on':''} title="See the box assembled, in 3D" onClick=${()=>setBox3d(v=>!v)}>🧊 ${box3d?'Hide':'Show'} 3D preview</button>
         <div className="row"><button className="primary grow" onClick=${createBox}>Create box</button><button onClick=${()=>setBoxOpen(false)}>Cancel</button></div>
       </div>`:null}
       <div className="row">

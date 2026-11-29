@@ -26,7 +26,7 @@ const TOOL_HINT={
   pickA:'Click point A on the design, e.g. the blade tip. Zoom in for accuracy.',
   pickB:'Click point B on the design, e.g. the heel. Pick it far from A for the best rotation.',
 };
-function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setTool,onSelect,onToggle,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve,preview,previewBar}){
+function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setTool,onSelect,onToggle,onMove,onAddSpot,onCreate,onTab,alignMarks,onPick,measure,setMeasure,measureCard,onTransform,onCurve,preview,previewBar,overlay}){
   const cdrag=useRef(null);
   const selCurve=()=>{const o=objects.find(x=>x.id===selId); return o&&o.kind==='curve'&&!o.locked&&!o.hidden&&tool==='select'?o:null};
   const ctrlAt=(sx,sy)=>{ const o=selCurve(); if(!o) return -1; const T=layerXf(o);
@@ -310,6 +310,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML=${{__html:t.svg}}></svg></button>`)}</div>
     ${measureCard}
     ${previewBar}
+    ${overlay}
     ${isPoly(draft)?html`<div className="drawbar">
       <span>${draft.pts.length} point${draft.pts.length===1?'':'s'}</span>
       <button className="primary" disabled=${draft.pts.length<2} title="Keep it as an open line (Enter, Esc or right-click)" onClick=${()=>finishLine(false)}>Finish line</button>

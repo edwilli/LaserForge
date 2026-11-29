@@ -14,7 +14,7 @@ python laserforge_server.py       # opens http://localhost:8765 in your browser
 ```
 
 Use Chrome or Edge. Keep the `app/` and `vendor/` folders next to `laserforge_server.py`.
-Everything LaserForge needs (React, htm, opentype.js and the fonts) is in `vendor/`, so it works
+Everything LaserForge needs (React, htm, opentype.js, three.js and the fonts) is in `vendor/`, so it works
 with no internet connection.
 
 The server streams the G-code to the laser, so a job keeps running if the browser closes, crashes
@@ -73,6 +73,8 @@ encrypted. Don't expose the port to the internet.
   clearance, kerf (joint tightness) and finger width are set in the form. **Cardboard / cardstock**: a one-piece
   mailer tray with a tuck-in lid; the fold lines are a separate layer that burns first, scored at low power or
   perforated.
+  *🧊 Show 3D preview* shows the box assembled from its real pieces, beside the form and following its settings:
+  drag to turn it, scroll to zoom, *Pull apart* to see how the pieces go together, and open the lid or drawer.
 - **Flip**: mirror a layer left–right or top–bottom, as it looks on the bed (images, vectors and
   text). With several layers selected the whole group mirrors, so they swap sides too. Saved with
   the project.
@@ -152,6 +154,7 @@ can import from the material library panel.
 | `app/js/qr.js` | QR codes (encoding by qrcode-generator, outlines merged with Clipper). |
 | `app/js/mattest.js` | Material test grid: the settings for each square, their order and the label layout. |
 | `app/js/boxes.js` | Box maker: finger joints from the box's faces, the living-hinge wall, the sliding-lid and drawer parts, the cardboard mailer. |
+| `app/js/box3d.js` | The box maker's 3D preview (three.js): each piece extruded and put where it goes, the hinge wall swept round its corners. |
 | `app/js/saya.js` | The saya maker's geometry (offsets and booleans with Clipper). |
 | `app/js/preview.js` | Reading the G-code back into moves and drawing the preview. |
 | `app/js/library.js` | The material library panel. |
@@ -182,5 +185,5 @@ These are next to the server (or in `--data`) and are not part of the repo:
 ## Licenses
 
 LaserForge is MIT licensed (see `LICENSE`). The bundled libraries in `vendor/` keep their own
-licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost Software License 1.0), qrcode-generator (MIT), and the
+licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost Software License 1.0), qrcode-generator (MIT), three.js (MIT), and the
 fonts from Fontsource (SIL Open Font License 1.1).
