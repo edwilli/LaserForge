@@ -674,7 +674,8 @@ function App(){
         <${Num} label="Bed height" value=${settings.bedH} min=${10} unit="mm" onChange=${v=>setSettings({bedH:v})}/>
         <${Num} label="Max S ($30)" value=${settings.maxS} min=${1} unit="" onChange=${v=>setSettings({maxS:v})}/>
         <${Sel} label="Origin" value=${settings.origin} onChange=${v=>setSettings({origin:v})} options=${[['bottom-left','Front-left'],['top-left','Back-left']]}/>
-        <${Num} label="Raster overscan" value=${settings.overscan} step=${0.5} min=${0} unit="mm" onChange=${v=>setSettings({overscan:v})}/>
+        <${Num} label="Overscan" value=${settings.overscan} step=${0.5} min=${0} unit="mm" onChange=${v=>setSettings({overscan:v})}/>
+        <div className="meta">For images and fills: each line starts this far before the shape and runs this far past it with the laser off, so the head is at full speed while it burns and the edges don't come out darker.</div>
         <${Num} label="Frame speed" value=${settings.frameSpeed} step=${100} min=${10} unit="mm/m" onChange=${v=>setSettings({frameSpeed:v})}/>
         <${Num} label="Frame power" value=${settings.framePower} step=${0.5} min=${0} max=${5} unit="%" onChange=${v=>setSettings({framePower:v})}/>
         <div className="meta">Frame power above 0 shows the outline with a faint beam (max 5%). Keep it low enough not to mark.</div>

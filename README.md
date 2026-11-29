@@ -91,6 +91,9 @@ encrypted. Don't expose the port to the internet.
 - **Fill** engraves each separate shape on its own, nearest first and from its nearest corner, so the
   head doesn't sweep across the gaps between shapes on every row (overlapping shapes stay together,
   so what burns is unchanged). **Next shape** skips one filled shape at a time.
+- **Overscan** (machine settings, 3 mm by default): every image and fill line starts that far before the shape
+  and runs that far past it with the laser off (a lead-in and lead-out), so the head is at full speed while it
+  burns and the edges don't come out darker. Gaps inside a fill row are crossed at speed with the laser off.
 - **Saya maker**: select a closed blade outline and click **Make saya**. It makes the top, the
   U-shaped middle spacer (open at the mouth) and the bottom as cut layers: the cavity is the blade
   plus a clearance, swept toward the mouth so the blade always slides out (a choil can't trap it), and
