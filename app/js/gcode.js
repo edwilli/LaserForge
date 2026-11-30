@@ -220,7 +220,14 @@ function generateGcode(objects,s){
           plans.forEach((vs,gi)=>vs.forEach(v=>{const d=Math.hypot(v[0][0]-here[0],v[0][2]-here[1]); if(!best||d<best.d) best={d,gi,v};}));
           plans.splice(best.gi,1);
           const nm=many?`${o.name} shape ${k+1}`:o.name; beginSeg(`${o.id}:f${k}`,nm,o.passes,nm+passTag(pass),false);
-          for(const [a,b,yy] of best.v){ g0(a,MY(yy)); g1(b,MY(yy),S,o.speed); }
+          // Overscan: each row starts a little before the shape and runs a little past it with the laser off, so the
+          // head is at full speed while it burns (no darker edges). Gaps inside a row are crossed at speed, laser off.
+          const ov=Math.max(0,s.overscan), cx=v=>clamp(v,0,s.bedW), segs=best.v;
+          for(let i=0;i<segs.length;i++){ const [a,b,yy]=segs[i], Y=MY(yy), d=Math.sign(b-a)||1;
+            if(!ov){ g0(a,Y); g1(b,Y,S,o.speed); continue; }
+            if(i>0&&segs[i-1][2]===yy) g1(a,Y,0,o.speed); else { g0(cx(a-d*ov),Y); g1(a,Y,0,o.speed); }
+            g1(b,Y,S,o.speed);
+            if(!(i+1<segs.length&&segs[i+1][2]===yy)) g1(cx(b+d*ov),Y,0,o.speed); }
           endSeg(); }
         if(open.length){ const nm=many?`${o.name} lines`:o.name; beginSeg(`${o.id}:open`,nm,o.passes,nm+passTag(pass),false);
           for(const {pts} of orderPaths(open.map((pts,idx)=>({idx,closed:false,pts:pts.map(([px,py])=>[px,MY(py)])})),x,y)){
