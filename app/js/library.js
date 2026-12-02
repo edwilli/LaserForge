@@ -83,6 +83,44 @@ function PresetPicker({sel,presets,onAssign,onSaveNew}){
   </div>`;
 }
 
+/* Laser settings for several layers at once: shapes in one card, images in another. A field whose layers
+   differ shows "mixed"; typing a value (or picking a preset or mode) sets it on all of them. */
+function MultiSettings({layers,presets,onPatch,onAssign}){
+  const burn=layers.filter(o=>!o.reference&&!o.maskOnly);
+  const vec=burn.filter(o=>o.type==='vector'), img=burn.filter(o=>o.type==='image');
+  const same=(ls,k,d)=>{ if(!ls.length) return null; const v=ls[0][k]??d; return ls.every(o=>(o[k]??d)===v)?v:null; };
+  const card=(ls,kind)=>{
+    const ids=ls.map(o=>o.id), fits=presets.filter(p=>fitsLayer(p,ls[0])), set=(k,sub=ls,f=v=>v)=>v=>onPatch(sub.map(o=>o.id),{[k]:f(v)},k);
+    const pid=same(ls,'presetId'), linked=presets.find(p=>p.id===pid), cur=linked&&ls.every(o=>presetMatches(linked,o))?linked:null;
+    const fills=ls.filter(o=>o.mode==='fill'), mode=same(ls,'mode'), opens=fills.filter(o=>o.paths.some(p=>!fillable(p,o.scale)));
+    return html`<div className=${'multicard '+kind}>
+      <div className="cardh">${kind==='vector'?`Laser settings · ${ls.length} ${ls.length===1?'shape':'shapes'}`:`Image settings · ${ls.length} ${ls.length===1?'image':'images'}`}</div>
+      <label className="field"><span>Material</span>
+        <select className="picker" value=${cur?String(cur.id):''} onChange=${e=>{const p=fits.find(x=>String(x.id)===e.target.value); if(p) onAssign(ls,p)}}>
+          <option value="">${!fits.length?(kind==='image'?'No image presets yet':'No vector presets yet'):cur?'':'Pick a preset for all of them'}</option>
+          ${groupPresets(fits).flatMap(g=>g.thick.map(th=>html`<optgroup key=${g.key+'|'+th.t} label=${g.material+(th.t?` · ${fmtT(th.t)} mm`:'')}>
+            ${th.items.map(p=>html`<option key=${p.id} value=${String(p.id)}>${p.title}${kind!=='image'?`  (${OP_SHORT[p.op]})`:''}</option>`)}
+          </optgroup>`))}
+        </select></label>
+      ${kind==='vector'?html`<div className="seg" style=${{marginBottom:8}}>
+        <button className=${mode==='line'?'on':''} onClick=${()=>onPatch(ids,{mode:'line',speed:300,power:100,passes:1},'mode')}>Line (cut / score)</button>
+        <button className=${mode==='fill'?'on':''} onClick=${()=>onPatch(ids,{mode:'fill',speed:3000,power:40,passes:1},'mode')}>Fill (engrave)</button></div>`:null}
+      <${MNum} label="Speed" value=${same(ls,'speed')} step=${50} min=${1} unit="mm/m" onChange=${set('speed')}/>
+      <${MNum} label="Power" value=${same(ls,'power')} step=${1} min=${0} max=${100} unit="%" onChange=${set('power')}/>
+      <${MNum} label="Passes" value=${same(ls,'passes')} step=${1} min=${1} max=${50} unit="" onChange=${set('passes',ls,Math.round)}/>
+      ${fills.length?html`<${MNum} label="Line interval" value=${same(fills,'interval')} step=${0.01} min=${0.02} unit="mm" onChange=${set('interval',fills)}/>`:null}
+      ${opens.length?html`<${MNum} label="Line width" value=${same(opens,'lineWidth',0)} step=${0.1} min=${0} unit="mm" onChange=${set('lineWidth',opens)}/>`:null}
+      ${kind==='image'?html`
+        <label className="field"><span>Mode</span><select value=${same(ls,'dither')??''} onChange=${e=>e.target.value&&onPatch(ids,{dither:e.target.value},'dither')}>
+          ${same(ls,'dither')==null?html`<option value="">Mixed</option>`:null}
+          ${[['floyd','Dither (Floyd–Steinberg)'],['threshold','Threshold'],['grayscale','Grayscale (varies power)']].map(([v,t])=>html`<option key=${v} value=${v}>${t}</option>`)}</select></label>
+        <${MNum} label="Min power" value=${same(ls,'minPower')} step=${1} min=${0} max=${100} unit="%" onChange=${set('minPower')}/>
+        <${MNum} label="Resolution" value=${same(ls,'lpmm')} step=${1} min=${1} max=${30} unit="lines/mm" onChange=${set('lpmm')}/>`:null}
+      ${mode==null&&kind==='vector'?html`<div className="meta">Some are Line and some Fill; Line interval applies to the Fill ones.</div>`:null}
+    </div>`; };
+  return html`${vec.length?card(vec,'vector'):null}${img.length?card(img,'image'):null}`;
+}
+
 function PresetForm({form,setForm,materials,onSave}){
   const set=p=>setForm({...form,...p});
   const key=e=>{if(e.key==='Enter')onSave();if(e.key==='Escape')setForm(null)};

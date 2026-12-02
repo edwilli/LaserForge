@@ -238,11 +238,15 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
     const multi=e.ctrlKey||e.metaKey;
     for(let i=objects.length-1;i>=0;i--){const o=objects[i]; if(o.locked||o.hidden) continue; const [lx,ly]=layerXf(o).inv(mx,my);
       if(lx>=0&&lx<=o.w0&&ly>=0&&ly<=o.h0){
-        if(multi){ onToggle(o.id); return; }   // Ctrl+click adds or removes a layer
-        // drag the whole selection if this layer is part of it, otherwise just this layer
-        const group=selSet.has(o.id)&&selIds.length>1?selObjs.filter(x=>!x.locked):[o];
-        if(!(selSet.has(o.id)&&selIds.length>1)) onSelect([o.id]);
-        drag.current={starts:Object.fromEntries(group.map(x=>[x.id,[x.x,x.y]])),mx,my,sx:e.clientX,sy:e.clientY,moved:false,clicked:o.id,t:Date.now()};
+        // a layer in a group stands for the whole group (Alt+click picks the one layer)
+        const mine=o.group!=null&&!e.altKey?objects.filter(x=>x.group===o.group&&!x.locked&&!x.hidden):[o], mineIds=mine.map(x=>x.id);
+        if(multi){ if(mine.length===1){ onToggle(o.id); return; }   // Ctrl+click adds or removes a layer (or its group)
+          const all=mineIds.every(id=>selSet.has(id)); onSelect(all?selIds.filter(id=>!mineIds.includes(id)):[...selIds,...mineIds.filter(id=>!selSet.has(id))]); return; }
+        // drag the whole selection if this layer is part of it, otherwise just this layer (or its group)
+        const inSel=selSet.has(o.id)&&selIds.length>1&&!e.altKey;
+        const group=inSel?selObjs.filter(x=>!x.locked):mine;
+        if(!inSel) onSelect(mineIds);
+        drag.current={starts:Object.fromEntries(group.map(x=>[x.id,[x.x,x.y]])),mx,my,sx:e.clientX,sy:e.clientY,moved:false,clicked:mineIds,t:Date.now()};
         cv.current.setPointerCapture(e.pointerId); return; } }
     if(multi&&tool==='select'){ box.current={a:[mx,my]}; setBoxRect({a:[mx,my],b:[mx,my]}); return; }
     pan.current={x:e.clientX,y:e.clientY,px:zv.px,py:zv.py,moved:false}; };
@@ -297,7 +301,7 @@ function BedCanvas({settings,objects,selId,selIds,head,laserOn,spots,tool,setToo
       const inside=objects.filter(o=>!o.hidden&&!o.locked).filter(o=>{const [a,b,c,d]=objectBounds(o); return a>=x0&&b>=y0&&c<=x1&&d<=y1}).map(o=>o.id);
       if(inside.length) onSelect([...selIds,...inside.filter(id=>!selSet.has(id))]); return; }
     if(pan.current){ if(!pan.current.moved) onSelect([]); pan.current=null; return; }
-    if(drag.current&&!drag.current.moved&&selIds.length>1) onSelect([drag.current.clicked]);   // clicked one layer of a selection: select just it
+    if(drag.current&&!drag.current.moved&&selIds.length>drag.current.clicked.length) onSelect(drag.current.clicked);   // clicked one layer (or group) of a selection: select just it
     drag.current=null;
     if(!draft) return;
     if(draft.kind==='rect'||draft.kind==='ellipse'){ const [ax,ay]=draft.a,[bx,by]=draft.b,w=Math.abs(bx-ax),h=Math.abs(by-ay);

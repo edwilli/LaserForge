@@ -101,6 +101,7 @@ function App(){
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault(); e.shiftKey?redo():undo(); return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault(); redo(); return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selIds.length){e.preventDefault();duplicate(selIds);return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'){e.preventDefault(); e.shiftKey?ungroupSel():groupSel(); return}
       if(e.ctrlKey||e.metaKey||e.altKey) return;
       const t=TOOLS.find(t=>t.key===e.key.toLowerCase()); if(t) setTool(t.id); };
     window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)});
@@ -315,9 +316,37 @@ function App(){
       return {...o,[axis==='h'?'flipX':'flipY']:!(axis==='h'?o.flipX:o.flipY),rot:normDeg(-(o.rot||0)),
         x:+(cx-T.w/2).toFixed(3),y:+(cy-T.h/2).toFixed(3),tabs:o.tabs}; })); };
   const duplicate=ids=>{ const src=[].concat(ids).map(id=>objects.find(x=>x.id===id)).filter(Boolean); if(!src.length) return;
-    const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5}));
+    let g=nextGroup(); const gmap={};   // copies of a group's layers make a new group
+    const copies=src.map(o=>({...o,id:nextId++,name:o.name+' copy',x:o.x+5,y:o.y+5,
+      ...(o.group!=null?{group:gmap[o.group]??=g++,groupName:`Group ${gmap[o.group]}`}:{})}));
     setObjects(os=>[...os,...copies]); setSelIds(copies.map(c=>c.id));
     addLog(src.length===1?`Duplicated ${src[0].name}`:`Duplicated ${src.length} layers`,'sy'); };
+  // ---- groups: layers that select and move together; members sit together in the layer list ----
+  const nextGroup=()=>Math.max(0,...objects.map(o=>o.group||0))+1;
+  const groupMembers=g=>objects.filter(o=>o.group===g);
+  const groupSel=()=>{ const ids=new Set(selIds); if(ids.size<2) return; const g=nextGroup(), name=`Group ${g}`;
+    setObjects(os=>{ const at=os.findIndex(o=>ids.has(o.id)), mem=os.filter(o=>ids.has(o.id)).map(o=>({...o,group:g,groupName:name})), rest=os.filter(o=>!ids.has(o.id));
+      const before=os.slice(0,at).filter(o=>!ids.has(o.id)).length;
+      return [...rest.slice(0,before),...mem,...rest.slice(before)]; },'group');
+    addLog(`Grouped ${ids.size} layers as ${name}. Click any of them to select the group; Alt+click picks one.`,'sy'); };
+  const ungroupSel=()=>{ const gs=new Set(selMany.map(o=>o.group).filter(g=>g!=null)); if(!gs.size) return;
+    setObjects(os=>os.map(o=>gs.has(o.group)?(({group,groupName,...r})=>r)(o):o),'ungroup');
+    addLog(gs.size===1?'Ungrouped':`Ungrouped ${gs.size} groups`,'sy'); };
+  const renameGroup=(g,name)=>setObjects(os=>os.map(o=>o.group===g?{...o,groupName:name}:o),`gname:${g}`);
+  const [closedGroups,setClosedGroups]=useState([]);
+  const groupRow=(o,mem)=>{ const ids=mem.map(m=>m.id), on=ids.every(id=>selIds.includes(id)), shut=closedGroups.includes(o.group), hid=mem.every(m=>m.hidden);
+    return html`<div key=${'g'+o.group} className=${'obj objgrp'+(on?' sel':'')+(hid?' off':'')} title="Click to select the group"
+      onClick=${e=>{ if(e.ctrlKey||e.metaKey) setSelIds(on?selIds.filter(id=>!ids.includes(id)):[...selIds,...ids.filter(id=>!selIds.includes(id))]); else setSelIds(ids); }}>
+      <button className="eye" title=${hid?'Hidden: click to show the group':'Click to hide the whole group'} onClick=${e=>{e.stopPropagation(); patchMany(ids,{hidden:!hid},'hide')}}
+        dangerouslySetInnerHTML=${{__html:hid?EYE_OFF:EYE}}></button>
+      <button className="caret" title=${shut?'Show its layers':'Fold up'} onClick=${e=>{e.stopPropagation(); setClosedGroups(c=>shut?c.filter(g=>g!==o.group):[...c,o.group])}}>${shut?'▸':'▾'}</button>
+      <span className="nm">${o.groupName||`Group ${o.group}`}</span><span className="ty">${mem.length} layers</span></div>`; };
+  // laser settings for several layers at once: one patch applied to all of them
+  const patchMany=(ids,p,field)=>setObjects(os=>os.map(o=>ids.includes(o.id)?{...o,...(typeof p==='function'?p(o):p)}:o),`multi:${ids.join()}:${field}`);
+  const assignPresetMany=(layers,p)=>{ const ids=layers.filter(o=>fitsLayer(p,o)).map(o=>o.id); if(!ids.length) return;
+    patchMany(ids,{...(p.op!=='image'?{mode:p.op}:{}),...pick(p,PRESET_FIELDS[p.op]),presetId:p.id,presetLabel:presetLabel(p)},'preset');
+    reveal(p); addLog(`Assigned ${presetLabel(p)} to ${ids.length} layers`,'sy'); };
+
   // ---- align and distribute (by each layer's bounding box on the bed) ----
   const [alignTo,setAlignTo]=useState('selection');   // 'selection' | 'first' | 'bed'
   const union=bs=>bs.reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
@@ -700,7 +729,7 @@ function App(){
     <section>
       <h3>Layers</h3>
       <div className="objlist">
-        ${objects.length?objects.map(o=>html`<div key=${o.id} className=${'obj'+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')}
+        ${objects.length?layerRows(objects,closedGroups).map(([kind,o,mem])=>kind==='group'?groupRow(o,mem):html`<div key=${o.id} className=${'obj'+(o.group!=null&&mem?' ingrp':'')+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')}
           title="Ctrl+click to add to the selection, Shift+click to select a range" onClick=${e=>{
             if(e.ctrlKey||e.metaKey) toggleSel(o.id);
             else if(e.shiftKey&&selIds.length){ const a=objects.findIndex(x=>x.id===selIds[selIds.length-1]),b=objects.findIndex(x=>x.id===o.id);
@@ -717,6 +746,14 @@ function App(){
     ${selMany.length>1?html`<section className="multisel">
       <h3>${selMany.length} layers selected</h3>
       <div className="meta" style=${{marginBottom:8}}>${selMany.map(o=>o.name).join(', ')}</div>
+      ${(()=>{ const gs=[...new Set(selMany.map(o=>o.group))], one=gs.length===1&&gs[0]!=null&&groupMembers(gs[0]).length===selMany.length?gs[0]:null;
+        return html`<div className="groupbox">
+          ${one!=null?html`<label className="field"><span>Group name</span><input type="text" className="wide2" value=${selMany[0].groupName||''} onChange=${e=>renameGroup(one,e.target.value)}/></label>`:null}
+          <div className="row">
+            ${one==null?html`<button className="grow" title="Keep these layers together: clicking one selects them all (Ctrl+G)" onClick=${groupSel}>Group</button>`:null}
+            ${selMany.some(o=>o.group!=null)?html`<button className="grow" title="Split the group back into separate layers (Ctrl+Shift+G)" onClick=${ungroupSel}>Ungroup</button>`:null}
+          </div></div>`; })()}
+      <${MultiSettings} layers=${selMany} presets=${presets} onPatch=${patchMany} onAssign=${assignPresetMany}/>
       <div className="cardh">Align</div>
       <div className="seg mini" style=${{marginBottom:6}} title="What the layers line up with">
         ${[['selection','Selection'],['first','First selected'],['bed','Bed']].map(([v,t])=>html`<button key=${v} className=${alignTo===v?'on':''} onClick=${()=>setAlignTo(v)}>${t}</button>`)}</div>
@@ -854,8 +891,10 @@ function App(){
           <button disabled=${!sel.tabs?.length} onClick=${()=>update(sel.id,{tabs:[]})}>Clear</button>
         </div>
       </div>`:null}
-      ${sel.type==='vector'&&sel.mode==='fill'&&sel.paths.some(p=>!fillable(p,sel.scale))?html`<div className="meta" style=${{margin:'0 0 6px'}}>
-        ${sel.paths.every(p=>!fillable(p,sel.scale))?'This is an open line, so there is nothing to fill: it will be traced as a line.':'Open lines in this layer are traced, not filled; only closed shapes are filled.'}</div>`:null}
+      ${sel.type==='vector'&&sel.mode==='fill'&&sel.paths.some(p=>!fillable(p,sel.scale))?html`
+        <${Num} label="Line width" value=${sel.lineWidth||0} step=${0.1} min=${0} unit="mm" onChange=${v=>update(sel.id,{lineWidth:v})}/>
+        <div className="meta" style=${{margin:'-4px 0 6px'}}>${sel.paths.every(p=>!fillable(p,sel.scale))?'This is an open line, so there is nothing to fill.':'This layer has open lines as well as shapes.'}
+          ${sel.lineWidth>0?` Its lines are engraved ${sel.lineWidth} mm wide, filled like a shape.`:' At 0 they are traced once, one dot wide; give a width to engrave them wider, filled like a shape.'}</div>`:null}
       ${sel.type==='vector'&&sel.mode==='fill'?html`<${Num} label="Line interval" value=${sel.interval} step=${0.01} min=${0.02} unit="mm" onChange=${v=>update(sel.id,{interval:v})}/>`:null}
       ${sel.type==='image'&&!sel.reference?html`
         <div className="clipbox">
