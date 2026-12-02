@@ -89,6 +89,12 @@ function fillPlans(rows){
   const down=rows, up=rows.slice().reverse();
   return [flat(down),flat(down.map(flipRow)),flat(up),flat(up.map(flipRow))];
 }
+// Open lines (bed mm) thickened to `w` mm wide with round ends and joins, merged where they overlap: closed outlines.
+function thickenLines(lines,w){
+  const co=new ClipperLib.ClipperOffset(2,0.01*CL); co.AddPaths(lines.map(clIn),ClipperLib.JoinType.jtRound,ClipperLib.EndType.etOpenRound);
+  const out=new ClipperLib.Paths(); co.Execute(out,w/2*CL);
+  return clOut(out).map(p=>[...p,p[0]]);
+}
 const hasTabs=o=>o.type==='vector'&&o.mode==='line'&&o.tabs?.length>0;
 function layerTabs(o){
   if(!hasTabs(o)) return null; const w=(o.tabWidth??1)/o.scale;
@@ -211,7 +217,9 @@ function generateGcode(objects,s){
         const T=layerXf(o), toB=p=>p.pts.map(([px,py])=>T.f(px,py));
         const fillPolys=o.paths.filter(p=>fillable(p,o.scale)).map(toB);
         const groups=o.kind==='qr'?(fillPolys.length?[fillPolys]:[]):fillGroups(fillPolys);   // a QR code is one dense pattern: sweep it whole
-        const open=o.paths.filter(p=>!fillable(p,o.scale)).map(toB);
+        let open=o.paths.filter(p=>!fillable(p,o.scale)).map(toB);
+        // Line width: open lines are thickened to that width (round ends) and filled like the shapes, instead of traced
+        if(o.lineWidth>0&&open.length){ groups.push(...fillGroups(thickenLines(open,o.lineWidth))); open=[]; }
         const plans=groups.map(g=>fillPlans(scanFill(g,iv))).filter(v=>v[0].length);
         const many=plans.length+(open.length?1:0)>1;
         for(let k=0;plans.length;k++){

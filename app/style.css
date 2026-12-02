@@ -170,3 +170,8 @@ select.picker{max-width:200px}
 .box3dctl{display:flex;gap:16px;padding:8px 10px;border-top:1px solid var(--line)}
 .box3dctl label{flex:1;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
 .meta.warn{color:#e8a33d}
+.multicard{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px}
+.groupbox{margin:0 0 10px}
+.obj.ingrp{margin-left:16px}
+.obj.objgrp .nm{font-weight:600}
+.obj .caret{background:none;border:none;padding:0 2px;color:var(--muted);cursor:pointer;font-size:12px}

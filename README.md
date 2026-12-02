@@ -85,6 +85,14 @@ encrypted. Don't expose the port to the internet.
   list, or Ctrl+A. Drag, nudge with the arrow keys, duplicate or delete them together, **align**
   them (left, centre, right, top, middle, bottom; to the selection, the first one picked, or the
   bed) and **distribute** them with equal gaps.
+- **Laser settings for several layers**: with several layers selected, one card sets the preset, mode, speed,
+  power, passes and interval for all the shapes (and one for all the images). A field whose layers differ shows
+  *mixed* until you type a value.
+- **Groups**: *Group* (Ctrl+G) keeps layers together: clicking one on the bed selects them all, and they drag,
+  nudge, align and duplicate as one (Alt+click picks a single layer). In the layer list a group is a folder you can
+  rename, fold up or hide in one click. *Ungroup* (Ctrl+Shift+G) splits it again.
+- **Line width** (Fill layers): open lines in a Fill layer are traced once, one dot wide; give a width and they're
+  thickened to it and filled like the shapes around them.
 - **Splitting an imported design**: when an SVG or DXF of several parts comes in as one layer,
   **Separate outlines** puts the outermost outlines in one layer (to cut) and everything inside
   them in another (to engrave); **Break into parts** makes one layer per part (e.g. per standee).

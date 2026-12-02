@@ -12,6 +12,31 @@ function Num({label,value,onChange,step=1,min,max,unit,disabled}){
         if(!isNaN(v)){let c=v;if(min!=null)c=Math.max(min,c);if(max!=null)c=Math.min(max,c);onChange(c)}}}/>
     ${unit!=null?html`<em>${unit}</em>`:null}</div></label>`;
 }
+// A number field for several layers at once: value null means they differ ("mixed") until a value is typed.
+function MNum({label,value,onChange,step=1,min,max,unit}){
+  const show=v=>v==null?'':String(+(+v).toFixed(3));
+  const [txt,setTxt]=useState(show(value)); const foc=useRef(false);
+  useEffect(()=>{if(!foc.current) setTxt(show(value))},[value]);
+  return html`<label className="field"><span>${label}</span><div className="inp">
+    <input type="number" step=${step} min=${min} max=${max} value=${txt} placeholder=${value==null?'mixed':''}
+      onFocus=${()=>{foc.current=true}} onBlur=${()=>{foc.current=false;setTxt(show(value))}}
+      onChange=${e=>{setTxt(e.target.value);const v=parseFloat(e.target.value);
+        if(!isNaN(v)){let c=v;if(min!=null)c=Math.max(min,c);if(max!=null)c=Math.min(max,c);onChange(c)}}}/>
+    ${unit!=null?html`<em>${unit}</em>`:null}</div></label>`;
+}
+// The layer list with groups: [['layer',o,inGroup] | ['group',first,members]]; a group's layers follow its row
+// unless it is folded. A "group" of one layer is shown as a plain layer.
+function layerRows(objects,closed){
+  const out=[], done=new Set();
+  for(const o of objects){
+    if(o.group==null){ out.push(['layer',o,false]); continue; }
+    if(done.has(o.group)) continue; done.add(o.group);
+    const mem=objects.filter(x=>x.group===o.group);
+    if(mem.length<2){ out.push(['layer',o,false]); continue; }
+    out.push(['group',o,mem]); if(!closed.includes(o.group)) mem.forEach(m=>out.push(['layer',m,true]));
+  }
+  return out;
+}
 function Sel({label,value,onChange,options}){
   return html`<label className="field"><span>${label}</span>
     <select value=${value} onChange=${e=>onChange(e.target.value)}>${options.map(([v,t])=>html`<option key=${v} value=${v}>${t}</option>`)}</select></label>`;
