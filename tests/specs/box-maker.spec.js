@@ -38,6 +38,25 @@ test('finger joints: every bit of wood in each box belongs to exactly one piece'
   expect(r.lid.pieces).toBe(5); expect(r.slide.pieces).toBe(5); expect(r.case.pieces).toBe(5);
 });
 
+test('finger joints: every piece is one solid outline, with no corner hanging on by a point', async ({ page }) => {
+  await H.openApp(page);
+  const bad = await page.evaluate(() => {
+    const out = [];
+    for (const [w, d, h] of [[200, 100, 50], [80, 60, 40], [150, 150, 30], [60, 200, 80]])
+      for (const style of ['lid', 'slide', 'drawer']) for (const opens of ['front', 'side']) for (const kerf of [0, 0.1]) {
+        const b = makeBox({ style, opens, w, d, h, t: 3, kerf });
+        for (const p of b.parts) {
+          const P = p.polys;
+          // one outline, and no point visited twice (a corner joined by a single point repeats that point)
+          const keys = P.length ? P[0].slice(0, -1).map(([x, y]) => x.toFixed(3) + ',' + y.toFixed(3)) : [];
+          if (P.length !== 1 || new Set(keys).size !== keys.length) out.push(`${w}x${d}x${h} ${style} ${opens} kerf ${kerf}: ${p.name} (${P.length} outlines)`);
+        }
+      }
+    return out;
+  });
+  expect(bad).toEqual([]);
+});
+
 test('living hinge: the wall goes once round the bottom, and its tabs match the notches', async ({ page }) => {
   await H.openApp(page);
   const r = await page.evaluate(() => {
