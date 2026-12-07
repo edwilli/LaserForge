@@ -55,9 +55,12 @@ function fingerFace(P,faces,t,finger){
       return null; };
     const c0=corner(true), c1=corner(false), s0=a0+(c0?t:0), s1=a1-(c1?t:0), segs=[];
     if(c0) segs.push([a0,s0,c0]); if(c1) segs.push([s1,a1,c1]);
-    const lo=P.pri<Q.pri?P:Q, hi=lo===P?Q:P, L=s1-s0;
+    // The fingers at the ends go to the face that owns a corner there (if it's one of these two), so its corner
+    // cube is joined to it along both edges; otherwise to the lower-priority face.
+    const lo=P.pri<Q.pri?P:Q, hi=lo===P?Q:P, L=s1-s0, cw=[c0,c1].find(c=>c===P||c===Q);
+    const ends=cw||lo, other=ends===P?Q:P;
     let n=Math.round(L/finger); if(n%2===0) n+=1; if(n<3) n=L>=3*Math.max(1.5,t*0.6)?3:1;
-    for(let i=0;i<n;i++) segs.push([s0+i*L/n,s0+(i+1)*L/n,i%2===0?lo:hi]);
+    for(let i=0;i<n;i++) segs.push([s0+i*L/n,s0+(i+1)*L/n,i%2===0?ends:other]);
     for(const [b0,b1,own] of segs){ if(own===P) continue;
       const r=[]; r[e]=[b0,b1]; r[Q.n]=I[Q.n];
       cut.push(rectP(r[u][0],r[v][0],r[u][1],r[v][1])); }
