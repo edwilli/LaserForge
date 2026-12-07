@@ -64,7 +64,7 @@ test('each wooden style from the form: its pieces as layers, all cut, inside siz
   const want = {
     'Lid box': ['Box bottom', 'Box front', 'Box back', 'Box left side', 'Box right side', 'Box lid', 'Box lid lip (glue under the lid, centred)'],
     'Drawer box': ['Case bottom', 'Case top', 'Case back', 'Case left side', 'Case right side', 'Drawer bottom', 'Drawer front', 'Drawer back', 'Drawer left side', 'Drawer right side', 'Drawer face (glue on the drawer front)'],
-    'Sliding lid': ['Box bottom', 'Box front', 'Box back', 'Box left side', 'Box right side', 'Box liner 1 (inside the left side)', 'Box liner 2 (inside the right side)', 'Box side rail 1', 'Box side rail 2', 'Box back rail', 'Box sliding lid (notch at the front)'],
+    'Sliding lid': ['Box bottom', 'Box front', 'Box back', 'Box left side', 'Box right side', 'Box liner 1 (inside the left side)', 'Box liner 2 (inside the right side)', 'Box side rail 1', 'Box side rail 2', 'Box back rail', 'Box sliding lid', 'Box lid pull (glue on top of the lid, along the front edge)'],
   };
   for (const [style, names] of Object.entries(want)) {
     await page.getByRole('button', { name: 'New', exact: true }).click().catch(() => {});
@@ -162,5 +162,48 @@ test('3D preview: every style assembles to the size of the box, and the sliders 
   await expect(page.locator('.box3derr')).toContainText('inside height');
   await page.locator('.box3dh .x').click();
   await expect(page.locator('.box3d')).toHaveCount(0);
+  expect(page.errors).toEqual([]);
+});
+
+test('opens on the side, and the sliding lid pull: lip, notch or none', async ({ page }) => {
+  await H.openApp(page);
+  const r = await page.evaluate(() => {
+    const size = o => { const all = new THREE.Box3();
+      for (const p of box3dParts({ ...BOX_DEFAULTS, w: 80, d: 60, h: 40, t: 3, ...o }).parts) for (const g of p.geoms) { g.computeBoundingBox(); all.union(g.boundingBox); }
+      const v = all.getSize(new THREE.Vector3()); return [v.x, v.y, v.z].map(n => +n.toFixed(2)); };
+    const dims = (o, name) => { const b = makeBox({ ...BOX_DEFAULTS, w: 80, d: 60, h: 40, t: 3, kerf: 0, ...o });
+      const p = b.parts.find(p => p.name.startsWith(name)); const [x0, y0, x1, y1] = bbox(p.polys.flat()); return { size: [+(x1 - x0).toFixed(2), +(y1 - y0).toFixed(2)], inside: b.inside, n: p.polys[0].length }; };
+    const names = o => makeBox({ ...BOX_DEFAULTS, style: 'slide', ...o }).parts.map(p => p.name);
+    return {
+      front: size({ style: 'slide' }), side: size({ style: 'slide', opens: 'side' }),
+      drawerSide: size({ style: 'drawer', opens: 'side' }), drawerFront: size({ style: 'drawer' }),
+      frontWall: dims({ style: 'slide' }, 'Box front'), sideWall: dims({ style: 'slide', opens: 'side' }, 'Box front'),
+      lip: names({ pull: 'lip' }), notch: names({ pull: 'notch' }), none: names({ pull: 'none' }),
+      lipSize: dims({ style: 'slide' }, 'Box lid pull'),
+    };
+  });
+  // the same box, turned: the outside is the same size, and the short opening wall runs along the other edge
+  expect(r.front).toEqual([92, 66, 50.2]);
+  expect(r.side).toEqual([86, 72, 50.2]);
+  expect(r.drawerSide).toEqual([92.2, 72.2, 49.2]);   // turned, it measures the same: side walls one way, back wall + face the other
+  expect(r.frontWall.size[0]).toBe(92); expect(r.sideWall.size[0]).toBe(72);
+  expect(r.sideWall.inside).toEqual({ W: 80, D: 60, H: 40 });
+  // the pull
+  expect(r.lip).toContain('Box lid pull (glue on top of the lid, along the front edge)');
+  expect(r.lip).toContain('Box sliding lid');
+  expect(r.notch).toContain('Box sliding lid (notch at the front)');
+  expect(r.notch.some(n => n.startsWith('Box lid pull'))).toBe(false);
+  expect(r.none).toContain('Box sliding lid'); expect(r.none.some(n => n.startsWith('Box lid pull'))).toBe(false);
+  expect(r.lipSize.size).toEqual([79.6, 6]);   // fits between the rails (inside width less the clearance)
+
+  // in the form
+  await openBox(page);
+  await form(page).getByRole('button', { name: 'Wood', exact: true }).click();
+  await form(page).getByRole('button', { name: 'Sliding lid', exact: true }).click();
+  await form(page).getByRole('button', { name: 'Side', exact: true }).click();
+  await expect(form(page)).toContainText('The lid slides out across the width');
+  await form(page).getByRole('button', { name: 'Notch', exact: true }).click();
+  await form(page).getByRole('button', { name: 'Create box' }).click();
+  expect(await layerNames(page)).toContain('Box sliding lid (notch at the front)');
   expect(page.errors).toEqual([]);
 });

@@ -992,6 +992,14 @@ function App(){
         <${Num} label="Height" value=${boxOpt.h} step=${1} min=${5} unit="mm" onChange=${v=>setBoxOpt({h:v})}/>
         ${boxOpt.material==='wood'?html`
           <${Num} label="Thickness" value=${boxOpt.t} step=${0.1} min=${0.5} unit="mm" onChange=${v=>setBoxOpt({t:v})}/>
+          ${boxOpt.style==='slide'||boxOpt.style==='drawer'?html`
+            <div className="lbl">Opens on</div>
+            <div className="seg mini" style=${{marginBottom:4}}>${[['front','Front'],['side','Side']].map(([v,t])=>html`<button key=${v} className=${boxOpt.opens===v?'on':''} onClick=${()=>setBoxOpt({opens:v})}>${t}</button>`)}</div>
+            <div className="meta" style=${{margin:'0 0 6px'}}>${boxOpt.opens==='side'?`The ${boxOpt.style==='slide'?'lid slides':'drawer pulls'} out across the width (${boxOpt.w} mm).`:`The ${boxOpt.style==='slide'?'lid slides':'drawer pulls'} out across the depth (${boxOpt.d} mm).`} Pieces named "front" are the end that opens.</div>`:null}
+          ${boxOpt.style==='slide'?html`
+            <div className="lbl">Pull</div>
+            <div className="seg mini" style=${{marginBottom:4}}>${[['lip','Lip'],['notch','Notch'],['none','None']].map(([v,t])=>html`<button key=${v} className=${boxOpt.pull===v?'on':''} onClick=${()=>setBoxOpt({pull:v})}>${t}</button>`)}</div>
+            <div className="meta" style=${{margin:'0 0 6px'}}>${boxOpt.pull==='lip'?'A small strip glued on top of the lid along its front edge, to pull it open.':boxOpt.pull==='notch'?'A half-circle cut into the lid\'s front edge.':'A plain lid.'}</div>`:null}
           ${boxOpt.style==='lid'?html`
             <label className="check" style=${{margin:'2px 0 4px'}}><input type="checkbox" checked=${!!boxOpt.rounded} onChange=${e=>setBoxOpt({rounded:e.target.checked})}/> Rounded corners (living hinge)</label>
             ${boxOpt.rounded?html`<${Num} label="Corner radius" value=${boxOpt.radius} step=${1} min=${3} unit="mm" onChange=${v=>setBoxOpt({radius:v})}/>
