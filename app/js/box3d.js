@@ -68,7 +68,9 @@ function box3dParts(opt){
       out.push({geoms:gs,name:p.name}); continue; }
     if(p.place) out.push({geoms:[flatGeom(p.polys,p.place,b.t)],anim:p.anim,travel:p.travel,name:p.name});
   }
-  return {parts:out,card:false};
+  if(b.turn){ const m=new THREE.Matrix4().makeRotationZ(Math.PI/2);   // opens on the side: turn it so the front faces right
+    for(const p of out) p.geoms.forEach(g=>g&&g.applyMatrix4(m)); }
+  return {parts:out,card:false,turn:b.turn};
 }
 
 function Box3D({opt,onClose}){
@@ -111,7 +113,7 @@ function Box3D({opt,onClose}){
       grp.add(inner); s.root.add(grp); s.items.push({obj:grp,inner,p,mid:bb.getCenter(new THREE.Vector3())});
     });
     const mid=all.getCenter(new THREE.Vector3()), dim=all.getSize(new THREE.Vector3());
-    s.boxMid=mid; s.boxDim=dim; s.card=r.card;
+    s.boxMid=mid; s.boxDim=dim; s.card=r.card; s.turn=r.turn;
     s.center.set(mid.x,mid.z,-mid.y);   // box coords to the scene's (y up)
     if(!s.placed){ s.dist=Math.max(dim.x,dim.y,dim.z)*(r.card?4:3.2); s.placed=true; }
     s.layout?.(); },[JSON.stringify(opt)]);
@@ -121,7 +123,7 @@ function Box3D({opt,onClose}){
       for(const it of s.items){ const {p,inner,obj}=it, d=it.mid.clone().sub(m);
         const ex=s.card?new THREE.Vector3():d.multiplyScalar(explode*0.9);
         if(p.anim==='lid') ex.z+=open*s.boxDim.z*0.8;
-        if(p.anim==='slide'||p.anim==='drawer') ex.y-=open*(p.travel||0);
+        if(p.anim==='slide'||p.anim==='drawer'){ if(s.turn) ex.x+=open*(p.travel||0); else ex.y-=open*(p.travel||0); }
         if(p.anim==='flap') obj.rotation.x=-open*1.95;
         else obj.position.copy(ex); }
       s.draw(); };

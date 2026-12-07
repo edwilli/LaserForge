@@ -72,7 +72,9 @@ encrypted. Don't expose the port to the internet.
 - **Box maker**: *📦 Box maker…* in the Job panel makes a box to your sizes (inside or outside), with each piece
   on its own layer. **Wood**, finger-jointed: a *lid box* (the lid sits on top, held by a lip that fits inside), with
   optional **rounded corners** where a living-hinge wall bends round the corners; a *drawer box* (a case and a drawer,
-  with a face and a finger notch); a *sliding-lid box* (liners and rails glued inside make the channel). Thickness,
+  with a face and a finger notch); a *sliding-lid box* (liners and rails glued inside make the channel), with a
+  pull on the lid: a small lip glued along its front edge, a notch, or none. Drawer and sliding-lid boxes can open on
+  the front or on the side. Thickness,
   clearance, kerf (joint tightness) and finger width are set in the form. **Cardboard / cardstock**: a one-piece
   mailer tray with a tuck-in lid; the fold lines are a separate layer that burns first, scored at low power or
   perforated.

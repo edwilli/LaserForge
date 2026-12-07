@@ -3,7 +3,7 @@
    Everything is in mm, y down. A generator returns groups of parts; each part becomes a layer:
    {group, name, role:'cut'|'fold', polys:[closed pts], lines:[open pts]}. Uses the Clipper helpers in saya.js. */
 const BOX_DEFAULTS={material:'wood',style:'lid',rounded:false,dims:'inside',w:80,d:60,h:40,
-  t:3,kerf:0.1,clearance:0.2,finger:0,radius:12,
+  t:3,kerf:0.1,clearance:0.2,finger:0,radius:12,opens:'front',pull:'lip',
   cardT:0.4,folds:'score'};
 const BOX_STYLES=[['lid','Lid box'],['drawer','Drawer box'],['slide','Sliding lid']];
 
@@ -142,13 +142,15 @@ function roundedBox(o,I,maxLen){
 function slideBox(o,I){
   const t=o.t,c=o.clearance,k=o.kerf,f=o.finger||Math.max(4,2.5*t),rh=railH(t);
   const X=I.W+4*t,Y=I.D+2*t,Zf=t+I.H,Z=Zf+t+c+rh; boxFaces.t=t;
-  const lw=X-2*t-c, ll=Y-t-c, nr=Math.min(7,lw/6);
+  const lw=X-2*t-c, ll=Y-t-c, nr=Math.min(7,lw/6), lipD=Math.max(6,2*t);
   return [...fingerParts(boxFaces(X,Y,Z,{frontZ:Zf}),t,f,k,'Box '),
     plate('Box liner 1 (inside the left side)',I.D,I.H,k,placeAt(1,t,2,t+I.H,0,t)), plate('Box liner 2 (inside the right side)',I.D,I.H,k,placeAt(1,t,2,t+I.H,0,X-2*t)),
     plate('Box side rail 1',Y-t,rh,k,placeAt(1,0,2,Z,0,t)), plate('Box side rail 2',Y-t,rh,k,placeAt(1,0,2,Z,0,X-2*t)),
     plate('Box back rail',I.W,rh,k,placeAt(0,2*t,2,Z,1,Y-2*t)),
-    {group:'Box lid',name:'Box sliding lid (notch at the front)',role:'cut',polys:solid([rectP(0,0,lw,ll)],[circleP(lw/2,ll,nr)],k),lines:[],
-      place:placeAt(0,t+c/2,1,ll,2,Zf),anim:'slide',travel:ll*0.85}];
+    {group:'Box lid',name:o.pull==='notch'?'Box sliding lid (notch at the front)':'Box sliding lid',role:'cut',
+      polys:solid([rectP(0,0,lw,ll)],o.pull==='notch'?[circleP(lw/2,ll,nr)]:[],k),lines:[],place:placeAt(0,t+c/2,1,ll,2,Zf),anim:'slide',travel:ll*0.85},
+    // the pull: a strip glued on top of the lid along its front edge, between the rails
+    ...(o.pull==='lip'?[{...plate('Box lid pull (glue on top of the lid, along the front edge)',I.W-2*c,lipD,k,placeAt(0,2*t+c,1,lipD,2,Zf+t),'slide'),travel:ll*0.85}]:[])];
 }
 function drawerBox(o,I){
   const t=o.t,c=o.clearance,k=o.kerf,f=o.finger||Math.max(4,2.5*t); boxFaces.t=t;
@@ -194,11 +196,13 @@ function mailer(o,I){
 
 /* All the parts for a box, or throws an Error with a message for the user. */
 function makeBox(opt,maxLen=380){
-  const o={...BOX_DEFAULTS,...opt}, I=boxInside(o), t=o.material==='card'?o.cardT:o.t;
+  const o0={...BOX_DEFAULTS,...opt}, turn=o0.material==='wood'&&o0.opens==='side'&&(o0.style==='slide'||o0.style==='drawer');
+  // opening on the side: the same box built with width and depth swapped, its "front" (the end that opens) on the side
+  const o=turn?{...o0,w:o0.d,d:o0.w}:o0, G=boxInside(o), I=turn?{W:G.D,D:G.W,H:G.H}:G, t=o.material==='card'?o.cardT:o.t;
   if(!(t>0)) throw new Error('Set the material thickness.');
   for(const [v,nm] of [[I.W,'width'],[I.D,'depth'],[I.H,'height']])
     if(!(v>=Math.max(5,3*t))) throw new Error(`The inside ${nm} would be ${v.toFixed(1)} mm: make the box bigger${o.dims==='outside'?' (outside sizes include the walls and lid)':''}.`);
   if(o.material==='card') return {parts:mailer(o,I),inside:I,card:{L:I.W,W:I.D,H:I.H,tc:o.cardT,...mailerSizes(I.W,I.D,I.H,o.cardT)}};
-  const parts=o.style==='slide'?slideBox(o,I):o.style==='drawer'?drawerBox(o,I):o.rounded?roundedBox(o,I,maxLen):lidBox(o,I);
-  return {parts,inside:I,t:o.t};
+  const parts=o.style==='slide'?slideBox(o,G):o.style==='drawer'?drawerBox(o,G):o.rounded?roundedBox(o,G,maxLen):lidBox(o,G);
+  return {parts,inside:I,t:o.t,turn};
 }
