@@ -1,33 +1,69 @@
 # LaserForge
 
-A personal project for running my Falcon 5W: a LightBurn-style designer and G-code sender that
-runs in the browser, with a small Python server that talks to the laser and streams the jobs.
+A LightBurn-style designer and G-code sender for GRBL diode lasers. It runs in your browser, with a
+small Python server that talks to the laser and streams the jobs, and it works with no internet
+connection. Part of [Thoughtwell Studios](https://thoughtwellstudios.com).
 
-Built for a Creality Falcon 5W (GRBL 1.1, 400 × 415 mm, origin front-left, homing enabled), but
-anything running GRBL 1.1 with laser mode (`$32=1`) should work.
+![The box maker: a sliding-lid box laid out on the bed, with the 3D preview pulled apart](docs/box-maker.png)
 
-## Running it
+It's built for a Creality Falcon 5W (GRBL 1.1, 400 × 415 mm, origin front-left, homing enabled),
+and it's used in a knife-making shop. Anything running GRBL 1.1 with laser mode on
+(`$32=1`) should work.
+
+**Highlights**
+
+- Design and import: shapes, text, SVG, DXF and images, with Line, Fill and Image layers.
+- A material library and a **material test** that burns a labelled grid of settings, so you can
+  click the square that looks best and save it as a preset.
+- A **box maker** for finger-jointed wooden boxes (lid, drawer, sliding lid, living-hinge corners)
+  and cardboard mailers, with a 3D preview.
+- A preview of the real toolpaths with timings, and jobs that keep running if the browser closes.
+
+## Laser safety
+
+LaserForge switches a laser on. Wear eye protection rated for your laser's wavelength, never leave a
+running job unattended, keep ventilation and a fire extinguisher at hand, and only burn materials
+that are safe to laser (no PVC or vinyl). Start each new material with a test. The software comes
+with no warranty (see the license); safe operation is up to you.
+
+## Getting started
+
+You need:
+
+- a GRBL 1.1 laser connected by USB, with laser mode on (`$32=1`);
+- Python 3.8 or newer;
+- Chrome or Edge.
+
+Download LaserForge with `git clone https://github.com/edwilli/LaserForge.git` (or *Code → Download
+ZIP* on GitHub), then in its folder:
 
 ```bash
 pip install pyserial              # once; lets the server drive the laser
 python laserforge_server.py       # opens http://localhost:8765 in your browser
 ```
 
-Use Chrome or Edge. Keep the `app/` and `vendor/` folders next to `laserforge_server.py`.
-Everything LaserForge needs (React, htm, opentype.js, three.js and the fonts) is in `vendor/`, so it works
-with no internet connection.
+Keep the `app/` and `vendor/` folders next to `laserforge_server.py`. Everything the page needs
+(React, htm, opentype.js, three.js and the fonts) is in `vendor/`.
 
-The server streams the G-code to the laser, so a job keeps running if the browser closes, crashes
-or the computer locks; reopen the page and it reattaches. The page always needs the server: it
-can't be opened as a file on its own.
+The server streams the G-code to the laser, so a job keeps running if the browser closes, crashes or
+the computer locks; reopen the page and it reattaches. The page always needs the server: it can't
+be opened as a file on its own.
 
 ### Updating
 
-If the folder is a git clone: stop the server, run `git pull`, start the server again, and reload
-the page. Your material library, machine settings and saved job are kept (they're in
-`laserforge.db` and friends, which git leaves alone).
+If you downloaded it with git:
 
-Options:
+1. Make sure no job is running. Stopping the server stops a running job; wait for it to finish, or
+   use **Save & stop for later** first.
+2. Stop the server (Ctrl+C in its window).
+3. Run `git pull` in the LaserForge folder.
+4. Start the server again, with the same options as before (`--lan`, `--port`, `--data`).
+5. Reload the page and check the version number in the top bar.
+
+Your material library, machine settings and saved job are kept: they're in `laserforge.db` and
+friends, which git leaves alone, and the server upgrades the database itself when needed.
+
+### Options
 
 | Option | What it does |
 |---|---|
@@ -55,90 +91,102 @@ encrypted. Don't expose the port to the internet.
 
 ## Features
 
-- **Design**: rectangles, ellipses, lines, polylines, freehand pen, text from bundled or your own
-  fonts, SVG and DXF import, images with Floyd–Steinberg / threshold / grayscale dithering, rotation,
-  resize handles, and spline outlines that clip an image to just the part you want engraved.
-- **QR codes**: the QR tool (Q) places a code; type a link or any text (UTF-8) and change it any
-  time. Error correction, quiet zone, size, and **invert** (burn the light squares, for dark
-  materials like slate). Burned as one Fill pattern.
-- **Material test**: *🧪 Material test…* in the Job panel makes a grid of squares to find the right settings for a new
-  material, in Fill or Line: power down the rows, speed across the columns. Passes are either the same for every square,
-  or there is one grid per pass count, side by side. The values are engraved along the edges, and the squares burn
-  lightest first. Afterwards click the best square on the bed and press *Save as preset…*: the library form opens with
-  that square's settings and the material filled in.
-  **Image** mode tests resolution: select an image first, and the test is copies of it at several lines/mm across the
-  columns, with an optional row per dithering mode or per power. The original is hidden so it isn't burned; click the
-  best copy and save it as an image preset.
-- **Box maker**: *📦 Box maker…* in the Job panel makes a box to your sizes (inside or outside), with each piece
-  on its own layer. **Wood**, finger-jointed: a *lid box* (the lid sits on top, held by a lip that fits inside), with
-  optional **rounded corners** where a living-hinge wall bends round the corners; a *drawer box* (a case and a drawer,
-  with a face and a finger notch); a *sliding-lid box* (liners and rails glued inside make the channel), with a
-  pull on the lid: a small lip glued along its front edge, a notch, or none. Drawer and sliding-lid boxes can open on
-  the front or on the side. Thickness,
-  clearance, kerf (joint tightness) and finger width are set in the form. **Cardboard / cardstock**: a one-piece
-  mailer tray with a tuck-in lid; the fold lines are a separate layer that burns first, scored at low power or
-  perforated.
-  *🧊 Show 3D preview* shows the box assembled from its real pieces, beside the form and following its settings:
-  drag to turn it, scroll to zoom, *Pull apart* to see how the pieces go together, and open the lid or drawer.
-- **Flip**: mirror a layer left–right or top–bottom, as it looks on the bed (images, vectors and
-  text). With several layers selected the whole group mirrors, so they swap sides too. Saved with
-  the project.
-- **Selecting several layers**: Ctrl+click, Ctrl+drag a box, Shift+click a range in the layer
-  list, or Ctrl+A. Drag, nudge with the arrow keys, duplicate or delete them together, **align**
-  them (left, centre, right, top, middle, bottom; to the selection, the first one picked, or the
-  bed) and **distribute** them with equal gaps.
-- **Laser settings for several layers**: with several layers selected, one card sets the preset, mode, speed,
-  power, passes and interval for all the shapes (and one for all the images). A field whose layers differ shows
-  *mixed* until you type a value.
-- **Groups**: *Group* (Ctrl+G) keeps layers together: clicking one on the bed selects them all, and they drag,
-  nudge, align and duplicate as one (Alt+click picks a single layer). In the layer list a group is a folder you can
-  rename, fold up or hide in one click. *Ungroup* (Ctrl+Shift+G) splits it again.
-- **Line width** (Fill layers): open lines in a Fill layer are traced once, one dot wide; give a width and they're
-  thickened to it and filled like the shapes around them.
-- **Splitting an imported design**: when an SVG or DXF of several parts comes in as one layer,
-  **Separate outlines** puts the outermost outlines in one layer (to cut) and everything inside
-  them in another (to engrave); **Break into parts** makes one layer per part (e.g. per standee).
-- **Fill** engraves each separate shape on its own, nearest first and from its nearest corner, so the
-  head doesn't sweep across the gaps between shapes on every row (overlapping shapes stay together,
-  so what burns is unchanged). **Next shape** skips one filled shape at a time.
-- **Overscan** (machine settings, 3 mm by default): every image and fill line starts that far before the shape
-  and runs that far past it with the laser off (a lead-in and lead-out), so the head is at full speed while it
-  burns and the edges don't come out darker. Gaps inside a fill row are crossed at speed with the laser off.
-- **Saya maker**: select a closed blade outline and click **Make saya**. It makes the top, the
-  U-shaped middle spacer (open at the mouth) and the bottom as cut layers: the cavity is the blade
-  plus a clearance, swept toward the mouth so the blade always slides out (a choil can't trap it), and
-  the outside is the cavity plus a wall, following the blade or as a rectangle. An optional **handle
-  notch** runs the edge side past the heel so the blade sits deeper, cutting the spine side back for
-  the handle with an angled step (spine side guessed from the choil, or the straighter side). An optional
-  retention pin hole (1/8" by default) goes in the choil / finger notch, through the top and bottom.
-  The outline is hidden so it isn't burned.
-- **Layers**: cut, fill and image settings per layer, visibility toggles, job order (engrave
-  before cut), and **tabs** that hold parts in place until the end of the job.
-- **Material library**: presets by material › thickness › name, stored in SQLite; import from a
-  LightBurn `.clb` library with `tools/clb_to_laserforge.py`.
-- **Machine settings** (bed size, max power, jog, spots, alignment points) are stored by the
-  server too, so every browser sees the same ones.
-- **Placement**: spot flashes to mark positions on the material, frame, two-point alignment to
-  match the design to material that's already on the bed, a reference photo layer, and a measure
-  tool to scale it.
-- **Preview**: draws the toolpaths the G-code really makes (not the design), brighter for more
-  power, with an optional travel overlay. Drag the slider through the job to see what burns when,
-  with the time at each point, or press Play (1× to 500×).
-- **Running jobs**: time-left estimate, pause/resume, **Next shape** to skip the rest of the
-  shape that's burning, and **Save & stop for later**, which can be resumed after a power-off
-  (it makes you home first so the rest lands in the right place).
-- **Safety**: an `ALARM` from GRBL (limit switch, etc.) stops the job straight away; you have to
-  home before running anything else.
-- **Projects**: save and open `.laserforge` files, with images and custom fonts stored inside.
-- **Console dashboard**: a read-only live view of the laser, job and head position in the terminal
+![A material test grid and an image engraving in the toolpath preview](docs/preview.png)
+
+### Designing
+
+- **Shapes and text**: rectangles, ellipses, lines, polylines, a freehand pen, and text from the
+  bundled fonts or your own.
+- **Import**: SVG, DXF (see below) and images. Drag a file onto the bed or use *Import*.
+- **Editing**: move, resize, rotate, **flip** left–right or top–bottom (several layers flip as a
+  group, so they swap sides too), duplicate and nudge with the arrow keys.
+- **Several layers at once**: Ctrl+click, Ctrl+drag a box, Shift+click a range in the layer list,
+  or Ctrl+A. Move, nudge, duplicate or delete them together, **align** them (left, centre, right,
+  top, middle, bottom; to the selection, the first one picked, or the bed) and **distribute** them
+  with equal gaps.
+- **Groups**: *Group* (Ctrl+G) keeps layers together. Clicking one on the bed selects them all, and
+  they move, align and duplicate as one (Alt+click picks a single layer). In the layer list a group
+  is a folder you can rename, fold up or hide in one click. *Ungroup* is Ctrl+Shift+G.
+- **Splitting an imported design**: *Separate outlines* puts the outermost outlines in one layer (to
+  cut) and everything inside them in another (to engrave); *Break into parts* makes one layer per
+  part.
+- **QR codes**: the QR tool (Q) places a code for a link or any text, editable later, with error
+  correction, quiet zone, size, and **invert** for dark materials like slate.
+- **Projects**: saved as `.laserforge` files, with images and custom fonts stored inside.
+
+### Layers and burn settings
+
+- **Line, Fill and Image** layers, each with its own speed, power and passes. Engraving (images and
+  fills) always burns before cutting (lines).
+- **Several layers at once**: with several selected, one card sets the preset, mode, speed, power,
+  passes and interval for all of them; a field where they differ shows *mixed*.
+- **Fill** engraves each separate shape on its own, nearest first, so the head doesn't sweep across
+  the gaps between shapes. **Line width** engraves open lines in a Fill layer at a set width, filled
+  like the shapes around them.
+- **Overscan** (machine settings, 3 mm by default): every image and fill line starts before the
+  shape and runs past it with the laser off, so the head is at full speed while it burns and the
+  edges don't come out darker.
+- **Tabs** hold parts in the sheet until the end of the job.
+- **Images** are engraved with Floyd–Steinberg dithering, threshold or grayscale (power follows the
+  shade), at a resolution in lines per mm. A spline outline can clip an image to just the part you
+  want.
+- **Hidden layers aren't burned.**
+
+### Material library and tests
+
+- **Material library**: presets by material › thickness › name, stored in SQLite. Apply one to a
+  layer, or to many at once. Import a LightBurn `.clb` library with `tools/clb_to_laserforge.py`
+  (see below).
+- **Material test** (*🧪 Material test…* in the Job panel): a grid of squares in Fill or Line, power
+  down the rows and speed across the columns, with the values engraved along the edges. Passes are
+  either the same for every square or one grid per pass count. The squares burn lightest first.
+  Afterwards click the best square on the bed and press *Save as preset…*.
+- **Image test**: copies of a selected image at several resolutions, optionally with a row per
+  dithering mode or per power, to find the best settings for photos.
+
+### Generators
+
+- **Box maker** (*📦 Box maker…* in the Job panel): a box to your inside or outside sizes, one layer
+  per piece.
+  - **Wood**, finger-jointed: a *lid box* (the lid sits on a lip that fits inside), optionally with
+    **rounded corners** where a living-hinge wall bends round them; a *drawer box* (case, drawer
+    and face); a *sliding-lid box*, with a lip, a notch or nothing to pull the lid. Drawer and
+    sliding-lid boxes open on the front or the side. Thickness, clearance, kerf (joint tightness)
+    and finger width are set in the form.
+  - **Cardboard and cardstock**: a one-piece mailer tray with a tuck-in lid; the fold lines are a
+    separate layer, scored at low power or perforated, that burns first.
+  - **3D preview**: the box assembled from its real pieces. Turn it, zoom, pull it apart, and open
+    the lid or drawer.
+- **Saya maker**: select a closed blade outline and click *Make saya*. It makes a three-layer
+  wooden sheath: a top, a U-shaped middle spacer open at the mouth, and a bottom. The cavity is the
+  blade plus a clearance, swept toward the mouth so the blade always slides out, and the outside
+  follows the blade or is a rectangle. Options: a **handle notch** so the blade sits deeper, and a
+  retention pin hole (1/8" by default) through the choil.
+
+### Placing work and running jobs
+
+- **Placement**: spot flashes to mark positions on the material, **Frame**, two-point alignment to
+  match the design to material already on the bed, a reference photo layer, and a measure tool to
+  scale it.
+- **Preview**: draws the toolpaths the G-code really makes, brighter for more power, with an
+  optional travel overlay. Drag the slider through the job to see what burns when, or press Play
+  (1× to 500×).
+- **Running jobs**: time-left estimate, pause and resume, **Next shape** to skip the rest of the
+  shape that's burning, and **Save & stop for later**, which can be resumed after a power-off (it
+  makes you home first so the rest lands in the right place).
+- **Alarms**: an `ALARM` from GRBL (a limit switch, for example) stops the job straight away, and
+  you have to home before running anything else.
+- **Machine settings** (bed size, max power, jog, spots, alignment points) are stored by the server,
+  so every browser sees the same ones.
+- **Console dashboard**: a live view of the laser, the job and the head position in the terminal
   running the server.
 
 ## DXF files
 
-**Import SVG / DXF / image** (or drag the file onto the bed) reads ASCII DXF files from CAD programs
-such as Fusion 360, AutoCAD, Inkscape or LightBurn, at their real size:
+LaserForge reads ASCII DXF files from CAD programs such as Fusion 360, AutoCAD, Inkscape or
+LightBurn, at their real size:
 
-- Lines, polylines (including rounded corners), circles, arcs, ellipses, splines, and blocks are
+- Lines, polylines (including rounded corners), circles, arcs, ellipses, splines and blocks are
   read. Lines and arcs that meet end to end are joined, so a shape drawn as separate lines becomes
   one closed shape you can fill or clip with.
 - Units come from the file. Old R12 files don't say, so they're read as mm; if one comes in 25.4×
@@ -181,6 +229,7 @@ can import from the material library panel.
 | `vendor/` | Bundled libraries and fonts. |
 | `tools/` | The LightBurn library converter. |
 | `tests/` | Automated tests. |
+| `docs/` | The screenshots in this README. |
 
 There's no build step: the scripts are plain files that share their top-level names, so edit and
 reload.
@@ -188,7 +237,8 @@ reload.
 ## Tests
 
 The `tests/` folder has browser tests that run against a simulated GRBL laser, plus server tests.
-They run automatically on GitHub for every pull request. See [tests/README.md](tests/README.md).
+They run automatically on GitHub for every pull request and every change to main. See
+[tests/README.md](tests/README.md).
 
 ## Files LaserForge creates
 
@@ -198,8 +248,14 @@ These are next to the server (or in `--data`) and are not part of the repo:
 - `laserforge_saved_job.json`: a job saved with **Save & stop for later**
 - `laserforge_access.json`: the `--lan` access code
 
+## Status
+
+LaserForge grows when its own shop needs something, so features come and go at that pace. Bug
+reports are welcome as GitHub issues, but there's no promise of support or of a fix.
+
 ## Licenses
 
 LaserForge is MIT licensed (see `LICENSE`). The bundled libraries in `vendor/` keep their own
-licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost Software License 1.0), qrcode-generator (MIT), three.js (MIT), and the
-fonts from Fontsource (SIL Open Font License 1.1).
+licenses, in `vendor/licenses/`: React and opentype.js (MIT), htm (Apache 2.0), Clipper (Boost
+Software License 1.0), qrcode-generator (MIT), three.js (MIT), and the fonts from Fontsource (SIL
+Open Font License 1.1).
