@@ -209,3 +209,36 @@ function makeBox(opt,maxLen=380){
   const parts=o.style==='slide'?slideBox(o,G):o.style==='drawer'?drawerBox(o,G):o.rounded?roundedBox(o,G,maxLen):lidBox(o,G);
   return {parts,inside:I,t:o.t,turn};
 }
+
+/* Pack rectangles (each {w,h}) onto as few W x H plates as possible, `gap` mm apart: MaxRects with the
+   best-short-side fit, biggest pieces first, turning a piece 90 degrees when that fits better.
+   Returns one {plate (0-based), x, y, turned} per rectangle, in the order given. */
+function packPlates(sizes,W,H,gap=4){
+  const bins=[], out=new Array(sizes.length);
+  const newBin=()=>{ const b={free:[{x:0,y:0,w:W+gap,h:H+gap}]}; bins.push(b); return b; };
+  const place=(b,r)=>{   // split every free rectangle the new one overlaps, then drop the ones inside others
+    const next=[];
+    for(const f of b.free){
+      if(r.x>=f.x+f.w||r.x+r.w<=f.x||r.y>=f.y+f.h||r.y+r.h<=f.y){ next.push(f); continue; }
+      if(r.x>f.x) next.push({x:f.x,y:f.y,w:r.x-f.x,h:f.h});
+      if(r.x+r.w<f.x+f.w) next.push({x:r.x+r.w,y:f.y,w:f.x+f.w-r.x-r.w,h:f.h});
+      if(r.y>f.y) next.push({x:f.x,y:f.y,w:f.w,h:r.y-f.y});
+      if(r.y+r.h<f.y+f.h) next.push({x:f.x,y:r.y+r.h,w:f.w,h:f.y+f.h-r.y-r.h});
+    }
+    b.free=next.filter((a,i)=>!next.some((c,j)=>j!==i&&a.x>=c.x&&a.y>=c.y&&a.x+a.w<=c.x+c.w&&a.y+a.h<=c.y+c.h&&(j<i||a.w!==c.w||a.h!==c.h||a.x!==c.x||a.y!==c.y)));
+  };
+  const order=sizes.map((s,i)=>i).sort((a,b)=>sizes[b].w*sizes[b].h-sizes[a].w*sizes[a].h);
+  for(const i of order){
+    const w=sizes[i].w+gap, h=sizes[i].h+gap; let best=null;
+    const tryBin=(b,bi)=>{ for(const f of b.free) for(const [ww,hh,turned] of [[w,h,false],[h,w,true]]){
+        if(ww>f.w+1e-9||hh>f.h+1e-9) continue;
+        const sc=[bi,Math.min(f.w-ww,f.h-hh),Math.max(f.w-ww,f.h-hh)];   // fewest plates first, then the snuggest fit
+        if(!best||sc[0]<best.sc[0]||(sc[0]===best.sc[0]&&(sc[1]<best.sc[1]||(sc[1]===best.sc[1]&&sc[2]<best.sc[2])))) best={sc,b,bi,x:f.x,y:f.y,w:ww,h:hh,turned}; } };
+    bins.forEach(tryBin);
+    if(!best){ const b=newBin(); tryBin(b,bins.length-1); }
+    if(!best){ out[i]={plate:bins.length-1,x:0,y:0,turned:false,tooBig:true}; continue; }   // bigger than a plate
+    place(best.b,{x:best.x,y:best.y,w:best.w,h:best.h});
+    out[i]={plate:best.bi,x:best.x,y:best.y,turned:best.turned};
+  }
+  return out;
+}

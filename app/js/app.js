@@ -26,6 +26,12 @@ function App(){
   const [settings,setSettingsRaw]=useServerSetting('machine','laserforge.settings',{...DEFAULTS},(v,cur)=>({...cur,...v}));
   const setSettings=p=>setSettingsRaw(s=>({...s,...p}));
   const [objects,setObjectsRaw]=useState([]);
+  // Plates: a project can hold several beds' worth of layers (for parts that don't fit one board). Each layer
+  // has a plate number (none = plate 1); the bed, the layer list and every burn use only the current plate.
+  const [plate,setPlateRaw]=useState(1), [plateCount,setPlateCount]=useState(1), plateRef=useRef(1); plateRef.current=plate;
+  const plateOf=o=>o.plate||1;
+  const onPlate=objects.filter(o=>plateOf(o)===plate);
+  const plates=Math.max(plateCount,...objects.map(plateOf));
   // Selection: selIds in the order they were picked (the first is the reference for "align to first").
   // selId is the one selected layer when exactly one is selected (its settings show in the panel).
   const [selIds,setSelIds]=useState([]); const selId=selIds.length===1?selIds[0]:null;
@@ -34,7 +40,9 @@ function App(){
   // within a moment (dragging, typing in a field) merge into one step; key 'nohist' changes skip history.
   const hist=useRef({past:[],future:[],lastKey:null,lastAt:0});
   const setObjects=(fn,key=null)=>setObjectsRaw(prev=>{
-    const next=typeof fn==='function'?fn(prev):fn; if(next===prev) return prev;
+    let next=typeof fn==='function'?fn(prev):fn; if(next===prev) return prev;
+    const had=new Set(prev.map(o=>o.id));   // new layers go on the current plate
+    if(next.some(o=>o.plate==null&&!had.has(o.id))) next=next.map(o=>o.plate==null&&!had.has(o.id)?{...o,plate:plateRef.current}:o);
     if(key!=='nohist'){ const h=hist.current,now=Date.now();
       if(!(key&&key===h.lastKey&&now-h.lastAt<1500)){ h.past.push(prev); if(h.past.length>200) h.past.shift(); }
       h.future=[]; h.lastKey=key; h.lastAt=now; }
@@ -78,7 +86,7 @@ function App(){
   const sel=objects.find(o=>o.id===selId);
   const selMany=selIds.map(id=>objects.find(o=>o.id===id)).filter(Boolean);
   const toggleSel=id=>setSelIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);
-  const burnable=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden);
+  const burnable=onPlate.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden);
   const [tool,setTool]=useState('select');
   const [fonts,setFonts]=useState(FONTS.map(f=>({key:f.key,name:f.name})));
   const lastFont=useRef('roboto'); const textJobs=useRef({}); const [focusText,setFocusText]=useState(null);
@@ -93,7 +101,7 @@ function App(){
     setObjects(os=>os.map(o=>ids.includes(o.id)?{...o,x:+(o.x+dx).toFixed(3),y:+(o.y+dy).toFixed(3)}:o),'nudge:'+ids.join()); };
   useEffect(()=>{const k=e=>{ if(isTyping()) return;
       if((e.key==='Delete'||e.key==='Backspace')&&selIds.length){e.preventDefault();remove(selIds);return}
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault(); setSelIds(objects.filter(o=>!o.hidden&&!o.locked).map(o=>o.id)); return}
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault(); setSelIds(onPlate.filter(o=>!o.hidden&&!o.locked).map(o=>o.id)); return}
       if(e.key.startsWith('Arrow')&&selIds.length&&tool==='select'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){ e.preventDefault(); const d=e.shiftKey?10:1;
         nudge(e.key==='ArrowLeft'?-d:e.key==='ArrowRight'?d:0, e.key==='ArrowUp'?-d:e.key==='ArrowDown'?d:0); return}
       if(e.key==='Escape'&&pv){ setPv(null); return }
@@ -287,25 +295,33 @@ function App(){
     // parts of one piece (a die line and its folds) stay together; pieces are packed in rows from the front-left
     const groups=[]; for(const p of r.parts){ let g=groups.find(g=>g.key===p.group); if(!g) groups.push(g={key:p.group,parts:[]}); g.parts.push(p); }
     for(const g of groups){ const [x0,y0,x1,y1]=bbox(g.parts.flatMap(p=>[...p.polys.flat(),...p.lines.flat()])); g.bb=[x0,y0]; g.w=x1-x0; g.h=y1-y0; }
-    const gap=4, maxW=settings.bedW-20; let cx=0,rowY=0,rowH=0;
-    for(const g of [...groups].sort((a,b)=>b.h-a.h)){ if(cx>0&&cx+g.w>maxW){ rowY+=rowH+gap; cx=0; rowH=0; } g.px=cx; g.py=rowY; cx+=g.w+gap; rowH=Math.max(rowH,g.h); }
-    const used=rowY+rowH, front=settings.origin==='bottom-left', made=[];
+    // packed from the front-left, turning pieces when that fits better; what doesn't fit goes on the next plate
+    const gap=4, maxW=settings.bedW-20, maxH=settings.bedH-20;
+    const spots=packPlates(groups.map(g=>({w:g.w,h:g.h})),maxW,maxH,gap);
+    groups.forEach((g,i)=>{ const sp=spots[i]; g.turned=sp.turned; g.px=sp.x; g.py=sp.y; g.pl=plate+sp.plate; g.big=!!sp.tooBig;
+      if(g.turned){ [g.w,g.h]=[g.h,g.w]; g.bb=[g.bb[1],g.bb[0]]; } });   // turned a quarter: (x,y) -> (y,x) mirrored back below
+    const pi=Math.max(0,...groups.map(g=>g.pl-plate));
+    const front=settings.origin==='bottom-left', made=[];
     for(const g of groups) for(const p of g.parts){
-      const n=normalizePaths([...p.polys.map(pts=>({pts,closed:true})),...p.lines.map(pts=>({pts,closed:false}))]);
+      const tq=g.turned?pts=>pts.map(([x,y])=>[y,-x]):pts=>pts;   // a quarter turn (not a mirror image)
+      if(g.turned&&!g.tb){ const all=g.parts.flatMap(q=>[...q.polys.flat(),...q.lines.flat()]).map(([x,y])=>[y,-x]); const [x0,y0]=bbox(all); g.bb=[x0,y0]; g.tb=1; }
+      const n=normalizePaths([...p.polys.map(pts=>({pts:tq(pts),closed:true})),...p.lines.map(pts=>({pts:tq(pts),closed:false}))]);
       const gy=front?settings.bedH-10-g.py-g.h:10+g.py, fold=p.role==='fold';
       const burn=card?(fold?(o.folds==='perforate'?{power:60,speed:600}:{power:15,speed:1500}):{power:60,speed:600}):{};
-      made.push({id:nextId++,type:'vector',kind:'path',name:p.name,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC,...burn,
+      made.push({id:nextId++,type:'vector',kind:'path',name:p.name,paths:n.paths,w0:n.w0,h0:n.h0,scale:1,...VEC,...burn,plate:g.pl,
         x:+(10+g.px+n.minX-g.bb[0]).toFixed(3),y:+(gy+n.minY-g.bb[1]).toFixed(3)}); }
-    setObjects(os=>[...os,...made]); setSelIds(made.map(m=>m.id)); setBoxOpen(false);
+    setObjects(os=>[...os,...made]); setSelIds(made.filter(m=>m.plate===plate).map(m=>m.id)); setBoxOpen(false);
+    if(pi>0) setPlateCount(c=>Math.max(c,plate+pi));
     const I=r.inside, f1=v=>+v.toFixed(1), how=card?' Score the folds first (that layer burns before the cut), fold up the walls, glue the flaps inside the side walls.'
       :o.style==='slide'?' Glue a liner inside each side (standing on the bottom), then the rails along the top inside edges, using the lid as a spacer so it slides freely.'
       :o.style==='drawer'?' Glue the drawer face onto the drawer front, its bottom edge level with the bottom of the case.'
       :o.rounded?' Wrap the wall round the bottom, tabs into the notches; it bends at the slotted parts. Glue the lip centred under the lid.'
       :' Glue the lip centred under the lid.';
-    const off=used+20>settings.bedH;
+    const off=groups.some(g=>g.big);   // a piece bigger than the bed itself
     addLog(`Made a ${card?'mailer box':BOX_STYLES.find(s=>s[0]===o.style)[1].toLowerCase()} (${made.length} layers), ${f1(I.W)} × ${f1(I.D)} × ${f1(I.H)} mm inside.`+how+
       (card?' Dial in the cut and fold settings on scrap first.':' Cut a corner on scrap first: if the joints are loose raise Kerf, if too tight lower it.')+
-      (off?' It doesn\'t all fit on the bed: move some pieces, or burn them in two goes.':''),off?'er':'sy'); };
+      (pi>0?` It takes ${pi+1} plates: the pieces that didn't fit on Plate ${plate} are on ${pi===1?`Plate ${plate+1}`:`Plates ${plate+1} to ${plate+pi}`}.`:'')+
+      (off?' A piece is bigger than the bed: make the box smaller.':''),off?'er':'sy'); };
   /* Mirror layers left-right ('h') or top-bottom ('v') as they look on the bed: each layer is mirrored and,
      with several selected, they swap places across the group's middle. Rotation turns the other way. */
   const flipLayers=(ids,axis)=>{ const items=objects.filter(o=>ids.includes(o.id)&&!o.locked); if(!items.length) return;
@@ -332,6 +348,28 @@ function App(){
   const ungroupSel=()=>{ const gs=new Set(selMany.map(o=>o.group).filter(g=>g!=null)); if(!gs.size) return;
     setObjects(os=>os.map(o=>gs.has(o.group)?(({group,groupName,...r})=>r)(o):o),'ungroup');
     addLog(gs.size===1?'Ungrouped':`Ungrouped ${gs.size} groups`,'sy'); };
+  // ---- plates ----
+  const switchPlate=n=>{ if(n===plate) return; setPlateRaw(n); setSelIds([]); setPv(null); setEstimate(null); };
+  const addPlate=()=>{ const n=plates+1; setPlateCount(n); switchPlate(n); addLog(`Plate ${n} added. New layers go on it; burning uses only the plate you're on.`,'sy'); };
+  const removePlate=n=>{ if(objects.some(o=>plateOf(o)===n)||plates<2) return;
+    setObjects(os=>os.map(o=>plateOf(o)>n?{...o,plate:plateOf(o)-1}:o),'plates'); setPlateCount(plates-1); setPlateRaw(Math.min(plate>n?plate-1:plate,plates-1)); setSelIds([]); setPv(null); };
+  // Move layers to another plate, with what belongs to them: their whole group, and clip shapes with their images
+  const moveToPlate=(ids,n)=>{ if(n==='new') n=plates+1; n=+n; const move=new Set(ids);
+    for(let grew=true;grew;){ grew=false; for(const o of objects){ if(move.has(o.id)) continue;
+      const tie=objects.some(m=>move.has(m.id)&&((m.group!=null&&m.group===o.group)||m.clipId===o.id||o.clipId===m.id));
+      if(tie){ move.add(o.id); grew=true; } } }
+    setObjects(os=>os.map(o=>move.has(o.id)?{...o,plate:n}:o),'plates'); if(n>plateCount) setPlateCount(n);
+    setSelIds([]); addLog(`Moved ${move.size} layer${move.size===1?'':'s'} to Plate ${n}${move.size>ids.length?' (with their group or clip shapes)':''}.`,'sy'); };
+  const plateBar=html`<div className="platebar">
+    ${[...Array(plates)].map((_,i)=>{ const n=i+1, cnt=objects.filter(o=>plateOf(o)===n).length;
+      return html`<button key=${n} className=${'platetab'+(n===plate?' on':'')} title=${`Plate ${n}: ${cnt} layer${cnt===1?'':'s'}`} onClick=${()=>switchPlate(n)}>Plate ${n}<span>${cnt}</span>
+        ${plates>1&&!cnt?html`<em className="x" title="Remove this empty plate" onClick=${e=>{e.stopPropagation(); removePlate(n)}}>×</em>`:null}</button>`; })}
+    <button className="platetab add" title="Add a plate: another board's worth of layers" onClick=${addPlate}>+</button></div>`;
+  const plateMenu=ids=>plates>1||ids.length?html`<label className="field"><span>Plate</span>
+    <select value="" onChange=${e=>e.target.value&&moveToPlate(ids,e.target.value)}>
+      <option value="">Move to plate…</option>
+      ${[...Array(plates)].map((_,i)=>i+1!==plate?html`<option key=${i} value=${i+1}>Plate ${i+1}</option>`:null)}
+      <option value="new">New plate (${plates+1})</option></select></label>`:null;
   const renameGroup=(g,name)=>setObjects(os=>os.map(o=>o.group===g?{...o,groupName:name}:o),`gname:${g}`);
   const [closedGroups,setClosedGroups]=useState([]);
   const groupRow=(o,mem)=>{ const ids=mem.map(m=>m.id), on=ids.every(id=>selIds.includes(id)), shut=closedGroups.includes(o.group), hid=mem.every(m=>m.hidden);
@@ -461,13 +499,13 @@ function App(){
   const send=t=>{if(!t.trim())return;addLog('> '+t,'tx');grbl.send(t.trim())};
   const jog=(dx,dy)=>{const up=settings.origin==='bottom-left'?1:-1; send(`$J=G91 G21 X${f3(dx*settings.jogStep)} Y${f3(dy*settings.jogStep*up)} F${settings.jogSpeed}`)};
 
-  const build=()=>{try{const r=generateGcode(objects,settings);setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
+  const build=()=>{try{const r=generateGcode(onPlate,settings);setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
   const openPreview=()=>{ const r=build(); if(!r) return; const data=buildPreview(r,settings);
     if(!data.n){ addLog('Nothing to preview: the job has no moves.','er'); return; }
     setTool('select'); setPv({data,t:data.total,playing:false,speed:20,travel:false}); };
   const saveGcode=()=>{const r=build(); if(!r) return;
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([r.gcode],{type:'text/plain'}));
-    a.download=(objects[0]?.name||'job')+'.gcode'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+    a.download=(plates>1?`${projName} plate ${plate}`:(onPlate[0]?.name||'job'))+'.gcode'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
   // ---- measure tool ----
   const [measure,setMeasure]=useState(null);
   const [realLen,setRealLen]=useState(''); const [realUnit,setRealUnit]=useState('in');
@@ -512,10 +550,10 @@ function App(){
   const pickAlign=(k,p)=>{ setAlign({...align,[k]:p}); setTool('select'); addLog(`Design point ${k.toUpperCase()} set`,'sy'); };
   const goToDesign=p=>{ const y=settings.origin==='bottom-left'?settings.bedH-p[1]:p[1]; send(`G90 G0 X${f3(p[0])} Y${f3(y)}`); };
   const applyAlign=()=>{ const c=alignC; if(!c||c.error) return;
-    const hasRef=objects.some(o=>o.reference);
-    setAlignUndo({objects:objects.map(o=>({id:o.id,x:o.x,y:o.y,rot:o.rot||0,scale:o.scale})),align});
+    const hasRef=onPlate.some(o=>o.reference);   // only the plate on the bed moves
+    setAlignUndo({objects:onPlate.map(o=>({id:o.id,x:o.x,y:o.y,rot:o.rot||0,scale:o.scale})),align});
     const cs=Math.cos(c.theta),sn=Math.sin(c.theta);
-    setObjects(os=>os.map(o=>{ const T=layerXf(o),k=o.reference&&scaleRef&&c.full?c.ratio:1,dx=T.cx-c.A[0],dy=T.cy-c.A[1];
+    setObjects(os=>os.map(o=>{ if(plateOf(o)!==plate) return o; const T=layerXf(o),k=o.reference&&scaleRef&&c.full?c.ratio:1,dx=T.cx-c.A[0],dy=T.cy-c.A[1];
       const ncx=c.A2[0]+k*(dx*cs-dy*sn),ncy=c.A2[1]+k*(dx*sn+dy*cs),sc=o.scale*k;
       return {...o,scale:sc,rot:normDeg((o.rot||0)+c.theta*180/Math.PI),x:ncx-o.w0*sc/2,y:ncy-o.h0*sc/2}; }));
     // the design points now sit on the material points
@@ -534,7 +572,7 @@ function App(){
   const serialize=()=>{ const images={},keys=new Map(); let n=0;
     const objs=objects.map(o=>{ const {img,src,...rest}=o; if(o.type==='image'){ let k=keys.get(src); if(!k){k='img'+(++n); keys.set(src,k); images[k]=src;} rest.image=k; } return rest; });
     const fonts={}; for(const o of objects) if(o.kind==='text'&&fontData.has(o.font)) fonts[o.font]=fontData.get(o.font);
-    return JSON.stringify({app:'LaserForge',kind:'project',version:1,appVersion:APP_VERSION,saved:new Date().toISOString(),objects:objs,images,fonts,spots,align}); };
+    return JSON.stringify({app:'LaserForge',kind:'project',version:1,appVersion:APP_VERSION,saved:new Date().toISOString(),objects:objs,images,fonts,spots,align,plates}); };
   const markSaved=(name)=>{ savedRef.current=objects; if(name) setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1); };
   const saveProject=async(as=false)=>{
     try{ const text=serialize();
@@ -557,7 +595,7 @@ function App(){
     const objs=d.objects.map(o=>o.type==='image'?{...o,img:imgs[o.image],src:d.images[o.image]}:o).filter(o=>o.type!=='image'||o.img);
     rasterCache.clear(); nextId=Math.max(0,...objs.map(o=>+o.id||0))+1;
     hist.current={past:[],future:[],lastKey:null,lastAt:0};
-    setObjectsRaw(objs); savedRef.current=objs; setSelId(null);
+    setObjectsRaw(objs); savedRef.current=objs; setSelId(null); setPlateCount(Math.max(1,+d.plates||1)); setPlateRaw(1);
     if(Array.isArray(d.spots)) setSpots(d.spots); if(d.align) setAlign({a:null,b:null,ma:null,mb:null,...d.align});
     setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1);
     addLog(`Opened ${name}: ${objs.length} layer${objs.length===1?'':'s'}`,'sy'); };
@@ -566,7 +604,7 @@ function App(){
     if(window.showOpenFilePicker){ try{ const [h]=await window.showOpenFilePicker(PICK); const f=await h.getFile(); await loadProject(await f.text(),f.name); fileHandle.current=h; }
       catch(e){ if(e.name!=='AbortError') fail(e); } }
     else projInput.current.click(); };
-  const newProject=()=>{ if(!confirmDiscard()) return; hist.current={past:[],future:[],lastKey:null,lastAt:0}; const empty=[]; setObjectsRaw(empty); savedRef.current=empty;
+  const newProject=()=>{ if(!confirmDiscard()) return; hist.current={past:[],future:[],lastKey:null,lastAt:0}; const empty=[]; setObjectsRaw(empty); savedRef.current=empty; setPlateCount(1); setPlateRaw(1);
     setSelId(null); fileHandle.current=null; setProjName('Untitled'); rasterCache.clear(); setSavedTick(t=>t+1); };
   useEffect(()=>{ const h=e=>{ if(dirty){ e.preventDefault(); e.returnValue=''; } }; window.addEventListener('beforeunload',h); return()=>window.removeEventListener('beforeunload',h); });
   useEffect(()=>{ const h=e=>{ if(!(e.ctrlKey||e.metaKey)) return; const k=e.key.toLowerCase();
@@ -577,7 +615,7 @@ function App(){
   const MYm=yd=>settings.origin==='bottom-left'?settings.bedH-yd:yd; // design y -> machine Y
   const r1=v=>Math.round(v*10)/10;
   const cornersOf=([x0,y0,x1,y1])=>[[x0,y1],[x1,y1],[x1,y0],[x0,y0]].map(([x,y])=>({x:r1(x),y:r1(MYm(y))}));
-  const spotsJob=()=>{const b=jobBounds(burnable,objects); if(b){setSpots(cornersOf(b)); addLog('Spots set to the 4 job corners','sy')}};
+  const spotsJob=()=>{const b=jobBounds(burnable,onPlate); if(b){setSpots(cornersOf(b)); addLog('Spots set to the 4 job corners','sy')}};
   const spotsLayer=()=>{ if(!sel) return; const T=layerXf(sel);
     setSpots([...layerCorners(sel).map(([x,y])=>({x:r1(x),y:r1(MYm(y))})),{x:r1(T.cx),y:r1(MYm(T.cy))}]); addLog(`Spots set to ${sel.name}'s corners and center`,'sy'); };
   const spotsHead=()=>{ if(head) setSpots([...spots,{x:r1(head[0]),y:r1(head[1])}]) };
@@ -590,14 +628,14 @@ function App(){
     addLog(list.length===1?`Spot ${spots.indexOf(list[0])+1}: X ${list[0].x} Y ${list[0].y}`:`Spot check: ${list.length} spots`,'sy');
     grbl.startJob(spotGcode(list,settings),[],'Spot check'); setJob({...grbl.job,paused:false}); };
 
-  const frame=()=>{const mode=settings.frameMode||'box', l=frameGcode(burnable,settings,objects,mode);
+  const frame=()=>{const mode=settings.frameMode||'box', l=frameGcode(burnable,settings,onPlate,mode);
     if(l){addLog(`Framing ${mode==='outline'?'the outlines':'the area that will burn'}${settings.framePower>0?' (low-power laser on)':''}`,'sy'); l.forEach(x=>grbl.send(x))}
     else addLog('Nothing to frame: no visible layer will burn.','er')};
   const start=()=>{const r=build(); if(!r) return;
-    const nh=objects.filter(o=>o.hidden&&!o.reference&&!o.maskOnly).length; if(nh) addLog(`${nh} hidden layer${nh>1?'s are':' is'} skipped.`,'sy');
+    const nh=onPlate.filter(o=>o.hidden&&!o.reference&&!o.maskOnly).length; if(nh) addLog(`${nh} hidden layer${nh>1?'s are':' is'} skipped.`,'sy');
     if(!confirm(`Start the job?\n\n${r.lines.toLocaleString()} lines, about ${fmtTime(r.seconds)}.\n\nThe laser will fire. Wear eye protection and stay with the machine.`)) return;
     const lines=[]; r.L.forEach((t,i)=>{const c=t.replace(/;.*$/,'').trim(); if(c) lines.push({text:c,seg:r.segOf[i],t:r.tl[i]})});
-    addLog(`Job started: ${lines.length.toLocaleString()} lines`,'sy'); grbl.startJob(lines,r.segs,projName); setJob({...grbl.job,paused:false})};
+    addLog(`Job started${plates>1?` (Plate ${plate} of ${plates})`:''}: ${lines.length.toLocaleString()} lines`,'sy'); grbl.startJob(lines,r.segs,plates>1?`${projName} · plate ${plate}`:projName); setJob({...grbl.job,paused:false})};
   const [skipping,setSkipping]=useState(false);
   // ---- save & stop for later / resume (server mode) ----
   const saveForLater=async()=>{
@@ -694,7 +732,7 @@ function App(){
       canAddHead=${connected&&!!head} canRun=${connected&&!running&&!/^Alarm/.test(st)} canJob=${burnable.length>0} canLayer=${!!sel}
       onAddHead=${spotsHead} onJobCorners=${spotsJob} onLayerCorners=${spotsLayer} onGo=${i=>runSpots([spots[i]])} onRun=${()=>runSpots(spots)}/>
     <${AlignPanel} align=${align} setAlign=${setAlign} calc=${alignC} settings=${settings} connected=${connected} head=${head}
-      canMove=${connected&&!running&&!/^Alarm/.test(st)} hasRef=${objects.some(o=>o.reference)} scaleRef=${scaleRef} setScaleRef=${setScaleRef}
+      canMove=${connected&&!running&&!/^Alarm/.test(st)} hasRef=${onPlate.some(o=>o.reference)} scaleRef=${scaleRef} setScaleRef=${setScaleRef}
       canUndo=${!!alignUndo} tool=${tool} setTool=${setTool} onGo=${goToDesign} onApply=${applyAlign} onUndo=${undoAlign} onFlash=${flashAlign}/>
     <section>
       <details>
@@ -720,7 +758,7 @@ function App(){
     </section>
   </aside>
 
-  <${BedCanvas} overlay=${boxOpen&&box3d?html`<${Box3D} opt=${boxOpt} onClose=${()=>setBox3d(false)}/>`:null} preview=${pv} previewBar=${pv?html`<${PreviewBar} pv=${pv} setPv=${setPv}/>`:null} settings=${settings} objects=${objects} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
+  <${BedCanvas} overlay=${html`${plateBar}${boxOpen&&box3d?html`<${Box3D} opt=${boxOpt} onClose=${()=>setBox3d(false)}/>`:null}`} preview=${pv} previewBar=${pv?html`<${PreviewBar} pv=${pv} setPv=${setPv}/>`:null} settings=${settings} objects=${onPlate} selId=${selId} selIds=${selIds} head=${connected?head:null} laserOn=${laserOn} spots=${spots}
      tool=${tool} setTool=${setTool} onCreate=${createShape} onTab=${toggleTab} alignMarks=${alignMarks} onPick=${pickAlign}
      measure=${measure} setMeasure=${setMeasure} measureCard=${measureCard} onTransform=${transformLayer} onCurve=${editCurve}
      onSelect=${setSelIds} onToggle=${toggleSel} onMove=${(starts,dx,dy,t)=>moveMany(starts,dx,dy,`drag:${t}`)} onAddSpot=${(x,y)=>setSpots([...spots,{x,y}])}/>
@@ -729,11 +767,11 @@ function App(){
     <section>
       <h3>Layers</h3>
       <div className="objlist">
-        ${objects.length?layerRows(objects,closedGroups).map(([kind,o,mem])=>kind==='group'?groupRow(o,mem):html`<div key=${o.id} className=${'obj'+(o.group!=null&&mem?' ingrp':'')+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')}
+        ${onPlate.length?layerRows(onPlate,closedGroups).map(([kind,o,mem])=>kind==='group'?groupRow(o,mem):html`<div key=${o.id} className=${'obj'+(o.group!=null&&mem?' ingrp':'')+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')}
           title="Ctrl+click to add to the selection, Shift+click to select a range" onClick=${e=>{
             if(e.ctrlKey||e.metaKey) toggleSel(o.id);
-            else if(e.shiftKey&&selIds.length){ const a=objects.findIndex(x=>x.id===selIds[selIds.length-1]),b=objects.findIndex(x=>x.id===o.id);
-              const range=objects.slice(Math.min(a,b),Math.max(a,b)+1).map(x=>x.id); setSelIds([...selIds,...range.filter(id=>!selIds.includes(id))]); }
+            else if(e.shiftKey&&selIds.length){ const a=onPlate.findIndex(x=>x.id===selIds[selIds.length-1]),b=onPlate.findIndex(x=>x.id===o.id);
+              const range=onPlate.slice(Math.min(a,b),Math.max(a,b)+1).map(x=>x.id); setSelIds([...selIds,...range.filter(id=>!selIds.includes(id))]); }
             else setSelId(o.id); }}>
           <button className="eye" title=${o.hidden?'Hidden: not shown and not burned. Click to show.':'Visible. Click to hide (hidden layers are not burned).'}
             onClick=${e=>{e.stopPropagation(); update(o.id,{hidden:!o.hidden},null)}} dangerouslySetInnerHTML=${{__html:o.hidden?EYE_OFF:EYE}}></button>
@@ -754,6 +792,7 @@ function App(){
             ${selMany.some(o=>o.group!=null)?html`<button className="grow" title="Split the group back into separate layers (Ctrl+Shift+G)" onClick=${ungroupSel}>Ungroup</button>`:null}
           </div></div>`; })()}
       <${MultiSettings} layers=${selMany} presets=${presets} onPatch=${patchMany} onAssign=${assignPresetMany}/>
+      ${plateMenu(selIds)}
       <div className="cardh">Align</div>
       <div className="seg mini" style=${{marginBottom:6}} title="What the layers line up with">
         ${[['selection','Selection'],['first','First selected'],['bed','Bed']].map(([v,t])=>html`<button key=${v} className=${alignTo===v?'on':''} onClick=${()=>setAlignTo(v)}>${t}</button>`)}</div>
@@ -777,6 +816,7 @@ function App(){
       <div className="meta">Drag any of them to move them all; arrow keys nudge 1 mm (Shift: 10 mm). Esc clears the selection.</div>
     </section>`:sel?html`<section key=${sel.id}>
       <h3>${sel.name}</h3>
+      ${plateMenu([sel.id])}
       ${sel.kind==='text'?html`<div className="textedit">
         <textarea ref=${textRef} rows="3" value=${sel.text} placeholder="Type your text" onChange=${e=>editText(sel,{text:e.target.value})}></textarea>
         <label className="field"><span>Font</span>
