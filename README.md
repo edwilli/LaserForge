@@ -112,6 +112,10 @@ encrypted. Don't expose the port to the internet.
   part.
 - **QR codes**: the QR tool (Q) places a code for a link or any text, editable later, with error
   correction, quiet zone, size, and **invert** for dark materials like slate.
+- **Plates**: for jobs with more parts than fit on one board. The tabs under the bed (*Plate 1 | Plate 2 |
+  +*) each hold their own layers; the bed, the layer list, Frame, Start, Preview and Save G-code use only the
+  plate you're on. *Move to plate…* sends selected layers (with their group) to another plate, and an empty
+  plate can be removed.
 - **Projects**: saved as `.laserforge` files, with images and custom fonts stored inside.
 
 ### Layers and burn settings
@@ -153,6 +157,8 @@ encrypted. Don't expose the port to the internet.
     and face); a *sliding-lid box*, with a lip, a notch or nothing to pull the lid. Drawer and
     sliding-lid boxes open on the front or the side. Thickness, clearance, kerf (joint tightness)
     and finger width are set in the form.
+  - Pieces are packed onto the bed, turned where that fits better; what doesn't fit goes on the next
+    plate.
   - **Cardboard and cardstock**: a one-piece mailer tray with a tuck-in lid; the fold lines are a
     separate layer, scored at low power or perforated, that burns first.
   - **3D preview**: the box assembled from its real pieces. Turn it, zoom, pull it apart, and open

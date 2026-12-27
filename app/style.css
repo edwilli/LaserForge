@@ -175,3 +175,10 @@ select.picker{max-width:200px}
 .obj.ingrp{margin-left:16px}
 .obj.objgrp .nm{font-weight:600}
 .obj .caret{background:none;border:none;padding:0 2px;color:var(--muted);cursor:pointer;font-size:12px}
+.platebar{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;z-index:4;flex-wrap:wrap;max-width:70%}
+.platetab{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);font-size:12px}
+.platetab span{color:var(--muted);font-size:11px}
+.platetab.on{border-color:var(--accent);color:var(--accent)}
+.platetab .x{font-style:normal;color:var(--muted);padding:0 2px}
+.platetab .x:hover{color:var(--err,#f66)}
+.platetab.add{padding:4px 9px}
