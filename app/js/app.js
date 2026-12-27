@@ -30,6 +30,7 @@ function App(){
   // has a plate number (none = plate 1); the bed, the layer list and every burn use only the current plate.
   const [plate,setPlateRaw]=useState(1), [plateCount,setPlateCount]=useState(1), plateRef=useRef(1); plateRef.current=plate;
   const plateOf=o=>o.plate||1;
+  const [burnOrder,setBurnOrder]=useState('auto');   // 'auto': engrave, then cut; 'list': down the layer list (saved in the project)
   const onPlate=objects.filter(o=>plateOf(o)===plate);
   const plates=Math.max(plateCount,...objects.map(plateOf));
   // Selection: selIds in the order they were picked (the first is the reference for "align to first").
@@ -75,7 +76,7 @@ function App(){
   useEffect(()=>{ refreshPorts(); },[]);
   useEffect(()=>{if(logRef.current) logRef.current.scrollTop=1e9},[log]);
   useEffect(()=>{const t=setInterval(()=>{if(grbl.job) setJob({...grbl.job,paused:grbl.paused})},250);return()=>clearInterval(t)},[]);
-  useEffect(()=>{setEstimate(null); setPv(null)},[objects,settings]);   // any change makes the preview out of date
+  useEffect(()=>{setEstimate(null); setPv(null)},[objects,settings,burnOrder]);   // any change makes the preview out of date
   useEffect(()=>{ if(!pv?.playing) return; let last=performance.now(), raf;
     const step=now=>{ const dt=(now-last)/1000; last=now;
       setPv(p=>{ if(!p||!p.playing) return p; const t=Math.min(p.data.total,p.t+dt*p.speed); return {...p,t,playing:t<p.data.total}; });
@@ -109,6 +110,7 @@ function App(){
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault(); e.shiftKey?redo():undo(); return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault(); redo(); return}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&selIds.length){e.preventDefault();duplicate(selIds);return}
+      if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&selIds.length){ e.preventDefault(); nudgeOrder(e.key==='ArrowUp'?-1:1); return; }
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'){e.preventDefault(); e.shiftKey?ungroupSel():groupSel(); return}
       if(e.ctrlKey||e.metaKey||e.altKey) return;
       const t=TOOLS.find(t=>t.key===e.key.toLowerCase()); if(t) setTool(t.id); };
@@ -348,6 +350,43 @@ function App(){
   const ungroupSel=()=>{ const gs=new Set(selMany.map(o=>o.group).filter(g=>g!=null)); if(!gs.size) return;
     setObjects(os=>os.map(o=>gs.has(o.group)?(({group,groupName,...r})=>r)(o):o),'ungroup');
     addLog(gs.size===1?'Ungrouped':`Ungrouped ${gs.size} groups`,'sy'); };
+  // ---- layer order ----
+  // Move layers before or after another one. Dropping onto a group's layer from outside lands before or after the
+  // whole group; a group's layer dragged out of it leaves the group (a whole group keeps together).
+  const reorder=(ids,targetId,after,whole=false)=>setObjects(os=>{
+    const move=new Set(ids); if(move.has(targetId)) return os;
+    const t=os.find(o=>o.id===targetId); if(!t) return os;
+    let moving=os.filter(o=>move.has(o.id));
+    const intoGroup=t.group!=null&&!whole&&moving.every(m=>m.group===t.group);
+    if(!whole) moving=moving.map(m=>m.group!=null&&m.group!==t.group?(({group,groupName,...r})=>r)(m):m);
+    const rest=os.filter(o=>!move.has(o.id));
+    const anchor=t.group!=null&&!intoGroup?rest.filter(o=>o.group===t.group):[t];
+    const idx=anchor.map(a=>rest.indexOf(a)), at=after?Math.max(...idx)+1:Math.min(...idx);
+    return [...rest.slice(0,at),...moving,...rest.slice(at)]; },'order');
+  // Alt+up / Alt+down: the selection one step up or down the list (past a whole group at a time)
+  const nudgeOrder=dir=>{ if(!selIds.length) return; const sel=new Set(selIds), rows=onPlate;
+    const pos=rows.map((o,i)=>sel.has(o.id)?i:-1).filter(i=>i>=0); if(!pos.length) return;
+    const whole=[...new Set(selMany.map(o=>o.group))].length===1&&selMany[0]?.group!=null&&groupMembers(selMany[0].group).length===selMany.length;
+    const i=dir<0?Math.min(...pos)-1:Math.max(...pos)+1; if(i<0||i>=rows.length) return;
+    reorder(selIds,rows[i].id,dir>0,whole); };
+  const dragRef=useRef(null); const [dropAt,setDropAt]=useState(null);
+  const dragProps=(o,ids,whole)=>({draggable:true,
+    onDragStart:e=>{ dragRef.current={ids,whole}; e.dataTransfer.effectAllowed='move'; try{e.dataTransfer.setData('text/plain',String(o.id))}catch(_){} },
+    onDragOver:e=>{ if(!dragRef.current) return; e.preventDefault(); const r=e.currentTarget.getBoundingClientRect(), after=e.clientY>r.top+r.height/2;
+      if(!dropAt||dropAt.id!==o.id||dropAt.after!==after) setDropAt({id:o.id,after}); },
+    onDragLeave:()=>{},
+    onDrop:e=>{ e.preventDefault(); const d=dragRef.current; dragRef.current=null; setDropAt(null); if(!d) return;
+      const r=e.currentTarget.getBoundingClientRect(); reorder(d.ids,o.id,e.clientY>r.top+r.height/2,d.whole); },
+    onDragEnd:()=>{ dragRef.current=null; setDropAt(null); }});
+  // dragging a selected row drags the whole selection, except when the selection is just this layer's group:
+  // then the row is being pulled out of the group on its own
+  const dragIds=o=>{ if(!selIds.includes(o.id)||selIds.length<2) return [o.id];
+    if(o.group!=null&&selMany.every(m=>m.group===o.group)&&groupMembers(o.group).length===selMany.length) return [o.id];
+    return onPlate.filter(x=>selIds.includes(x.id)).map(x=>x.id); };
+  const dropCls=o=>dropAt&&dropAt.id===o.id?(dropAt.after?' dropafter':' dropbefore'):'';
+  const ordinal=n=>n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'})[n%10]||'th');
+  const burnNo=new Map(burnSequence(onPlate,burnOrder).map((o,i)=>[o.id,i+1]));
+
   // ---- plates ----
   const switchPlate=n=>{ if(n===plate) return; setPlateRaw(n); setSelIds([]); setPv(null); setEstimate(null); };
   const addPlate=()=>{ const n=plates+1; setPlateCount(n); switchPlate(n); addLog(`Plate ${n} added. New layers go on it; burning uses only the plate you're on.`,'sy'); };
@@ -373,7 +412,7 @@ function App(){
   const renameGroup=(g,name)=>setObjects(os=>os.map(o=>o.group===g?{...o,groupName:name}:o),`gname:${g}`);
   const [closedGroups,setClosedGroups]=useState([]);
   const groupRow=(o,mem)=>{ const ids=mem.map(m=>m.id), on=ids.every(id=>selIds.includes(id)), shut=closedGroups.includes(o.group), hid=mem.every(m=>m.hidden);
-    return html`<div key=${'g'+o.group} className=${'obj objgrp'+(on?' sel':'')+(hid?' off':'')} title="Click to select the group"
+    return html`<div key=${'g'+o.group} className=${'obj objgrp'+(on?' sel':'')+(hid?' off':'')+dropCls(o)} ...${dragProps(o,ids,true)} title="Click to select the group; drag to move it in the order"
       onClick=${e=>{ if(e.ctrlKey||e.metaKey) setSelIds(on?selIds.filter(id=>!ids.includes(id)):[...selIds,...ids.filter(id=>!selIds.includes(id))]); else setSelIds(ids); }}>
       <button className="eye" title=${hid?'Hidden: click to show the group':'Click to hide the whole group'} onClick=${e=>{e.stopPropagation(); patchMany(ids,{hidden:!hid},'hide')}}
         dangerouslySetInnerHTML=${{__html:hid?EYE_OFF:EYE}}></button>
@@ -499,7 +538,7 @@ function App(){
   const send=t=>{if(!t.trim())return;addLog('> '+t,'tx');grbl.send(t.trim())};
   const jog=(dx,dy)=>{const up=settings.origin==='bottom-left'?1:-1; send(`$J=G91 G21 X${f3(dx*settings.jogStep)} Y${f3(dy*settings.jogStep*up)} F${settings.jogSpeed}`)};
 
-  const build=()=>{try{const r=generateGcode(onPlate,settings);setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
+  const build=()=>{try{const r=generateGcode(onPlate,{...settings,burnOrder});setEstimate(r);return r}catch(e){addLog(e.message,'er');alert(e.message);return null}};
   const openPreview=()=>{ const r=build(); if(!r) return; const data=buildPreview(r,settings);
     if(!data.n){ addLog('Nothing to preview: the job has no moves.','er'); return; }
     setTool('select'); setPv({data,t:data.total,playing:false,speed:20,travel:false}); };
@@ -572,7 +611,7 @@ function App(){
   const serialize=()=>{ const images={},keys=new Map(); let n=0;
     const objs=objects.map(o=>{ const {img,src,...rest}=o; if(o.type==='image'){ let k=keys.get(src); if(!k){k='img'+(++n); keys.set(src,k); images[k]=src;} rest.image=k; } return rest; });
     const fonts={}; for(const o of objects) if(o.kind==='text'&&fontData.has(o.font)) fonts[o.font]=fontData.get(o.font);
-    return JSON.stringify({app:'LaserForge',kind:'project',version:1,appVersion:APP_VERSION,saved:new Date().toISOString(),objects:objs,images,fonts,spots,align,plates}); };
+    return JSON.stringify({app:'LaserForge',kind:'project',version:1,appVersion:APP_VERSION,saved:new Date().toISOString(),objects:objs,images,fonts,spots,align,plates,burnOrder}); };
   const markSaved=(name)=>{ savedRef.current=objects; if(name) setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1); };
   const saveProject=async(as=false)=>{
     try{ const text=serialize();
@@ -595,7 +634,7 @@ function App(){
     const objs=d.objects.map(o=>o.type==='image'?{...o,img:imgs[o.image],src:d.images[o.image]}:o).filter(o=>o.type!=='image'||o.img);
     rasterCache.clear(); nextId=Math.max(0,...objs.map(o=>+o.id||0))+1;
     hist.current={past:[],future:[],lastKey:null,lastAt:0};
-    setObjectsRaw(objs); savedRef.current=objs; setSelId(null); setPlateCount(Math.max(1,+d.plates||1)); setPlateRaw(1);
+    setObjectsRaw(objs); savedRef.current=objs; setSelId(null); setPlateCount(Math.max(1,+d.plates||1)); setPlateRaw(1); setBurnOrder(d.burnOrder==='list'?'list':'auto');
     if(Array.isArray(d.spots)) setSpots(d.spots); if(d.align) setAlign({a:null,b:null,ma:null,mb:null,...d.align});
     setProjName(name.replace(/\.laserforge$/i,'').replace(/\.json$/i,'')); setSavedTick(t=>t+1);
     addLog(`Opened ${name}: ${objs.length} layer${objs.length===1?'':'s'}`,'sy'); };
@@ -604,7 +643,7 @@ function App(){
     if(window.showOpenFilePicker){ try{ const [h]=await window.showOpenFilePicker(PICK); const f=await h.getFile(); await loadProject(await f.text(),f.name); fileHandle.current=h; }
       catch(e){ if(e.name!=='AbortError') fail(e); } }
     else projInput.current.click(); };
-  const newProject=()=>{ if(!confirmDiscard()) return; hist.current={past:[],future:[],lastKey:null,lastAt:0}; const empty=[]; setObjectsRaw(empty); savedRef.current=empty; setPlateCount(1); setPlateRaw(1);
+  const newProject=()=>{ if(!confirmDiscard()) return; hist.current={past:[],future:[],lastKey:null,lastAt:0}; const empty=[]; setObjectsRaw(empty); savedRef.current=empty; setPlateCount(1); setPlateRaw(1); setBurnOrder('auto');
     setSelId(null); fileHandle.current=null; setProjName('Untitled'); rasterCache.clear(); setSavedTick(t=>t+1); };
   useEffect(()=>{ const h=e=>{ if(dirty){ e.preventDefault(); e.returnValue=''; } }; window.addEventListener('beforeunload',h); return()=>window.removeEventListener('beforeunload',h); });
   useEffect(()=>{ const h=e=>{ if(!(e.ctrlKey||e.metaKey)) return; const k=e.key.toLowerCase();
@@ -767,14 +806,16 @@ function App(){
     <section>
       <h3>Layers</h3>
       <div className="objlist">
-        ${onPlate.length?layerRows(onPlate,closedGroups).map(([kind,o,mem])=>kind==='group'?groupRow(o,mem):html`<div key=${o.id} className=${'obj'+(o.group!=null&&mem?' ingrp':'')+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')}
-          title="Ctrl+click to add to the selection, Shift+click to select a range" onClick=${e=>{
+        ${onPlate.length?layerRows(onPlate,closedGroups).map(([kind,o,mem])=>kind==='group'?groupRow(o,mem):html`<div key=${o.id} className=${'obj'+(o.group!=null&&mem?' ingrp':'')+(selIds.includes(o.id)?' sel':'')+(o.hidden?' off':'')+dropCls(o)}
+          ...${dragProps(o,dragIds(o),false)}
+          title="Drag to change the order. Ctrl+click to add to the selection, Shift+click to select a range" onClick=${e=>{
             if(e.ctrlKey||e.metaKey) toggleSel(o.id);
             else if(e.shiftKey&&selIds.length){ const a=onPlate.findIndex(x=>x.id===selIds[selIds.length-1]),b=onPlate.findIndex(x=>x.id===o.id);
               const range=onPlate.slice(Math.min(a,b),Math.max(a,b)+1).map(x=>x.id); setSelIds([...selIds,...range.filter(id=>!selIds.includes(id))]); }
             else setSelId(o.id); }}>
           <button className="eye" title=${o.hidden?'Hidden: not shown and not burned. Click to show.':'Visible. Click to hide (hidden layers are not burned).'}
             onClick=${e=>{e.stopPropagation(); update(o.id,{hidden:!o.hidden},null)}} dangerouslySetInnerHTML=${{__html:o.hidden?EYE_OFF:EYE}}></button>
+          <span className="ord" title=${burnNo.has(o.id)?`Burns ${ordinal(burnNo.get(o.id))}`:'Not burned (hidden, a reference or a clip shape)'}>${burnNo.get(o.id)||''}</span>
           <span className="sw" style=${{background:colorFor(o)}}></span><span className="nm">${o.name}</span>
           <span className="ty">${o.reference?`Reference${o.locked?' 🔒':''}`:o.maskOnly?'Clip shape':o.type==='image'?(o.clipId!=null?'Image ✂':'Image'):o.mode==='fill'?'Fill':'Line'}</span></div>`)
         :html`<div className="empty">No items yet.</div>`}
@@ -1056,13 +1097,20 @@ function App(){
         <button style=${{width:'100%',margin:'2px 0 8px'}} className=${box3d?'on':''} title="See the box assembled, in 3D" onClick=${()=>setBox3d(v=>!v)}>🧊 ${box3d?'Hide':'Show'} 3D preview</button>
         <div className="row"><button className="primary grow" onClick=${createBox}>Create box</button><button onClick=${()=>setBoxOpen(false)}>Cancel</button></div>
       </div>`:null}
+      <div className="lbl">Burn order</div>
+      <div className="seg mini" style=${{marginBottom:4}}>${[['auto','Engrave first'],['list','As listed']].map(([v,t])=>html`<button key=${v} className=${burnOrder===v?'on':''}
+        title=${v==='auto'?'Images, then fills, then lines (cuts last), each in layer-list order':'Straight down the layer list, top first'} onClick=${()=>setBurnOrder(v)}>${t}</button>`)}</div>
+      <div className="meta" style=${{margin:'0 0 8px'}}>${burnOrder==='auto'?'Images and fills burn before lines, so parts are engraved before they\'re cut free. The numbers in the layer list show the order.'
+        :'Layers burn from the top of the layer list down: drag them, or Alt+↑/↓, to change the order.'}
+        ${burnOrder==='list'&&(()=>{ const q=burnSequence(onPlate,'list'), firstCut=q.findIndex(o=>o.type==='vector'&&o.mode!=='fill'); return firstCut>=0&&q.slice(firstCut).some(o=>o.type==='image'||o.mode==='fill'); })()
+          ?html`<b className="warn"> Some cutting comes before engraving: a part cut free first can shift or drop before it's engraved.</b>`:null}</div>
       <div className="row">
         <button className="grow" disabled=${!burnable.length} onClick=${build}>Estimate</button>
         <button className="grow" disabled=${!burnable.length} onClick=${saveGcode}>Save G-code</button>
       </div>
       <button style=${{width:'100%',marginTop:6}} className=${pv?'on':''} disabled=${!burnable.length} title="Show the toolpaths the G-code really makes, in order, before you burn"
         onClick=${()=>pv?setPv(null):openPreview()}>${pv?'Close preview':'▶ Preview toolpaths'}</button>
-      ${estimate?html`<div className="meta" style=${{marginTop:6}}>${estimate.lines.toLocaleString()} lines · about ${fmtTime(estimate.seconds)}</div>`:null}
+      ${estimate?html`<div className="meta est" style=${{marginTop:6}}>${estimate.lines.toLocaleString()} lines · about ${fmtTime(estimate.seconds)}</div>`:null}
       <div className="row" style=${{marginTop:10}}>
         <div className="framegrp">
           <button className="grow" disabled=${!connected||running||!burnable.length} onClick=${frame}>Frame</button>

@@ -89,6 +89,13 @@ function fillPlans(rows){
   const down=rows, up=rows.slice().reverse();
   return [flat(down),flat(down.map(flipRow)),flat(up),flat(up.map(flipRow))];
 }
+/* The order layers burn in. 'auto': images, then fills, then lines (engrave before cutting, so parts don't drop
+   or shift before they're engraved), each in layer-list order. 'list': straight down the layer list. */
+const burnRank=o=>o.type==='image'?0:o.mode==='fill'?1:2;
+function burnSequence(objects,order){
+  const b=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden);
+  return order==='list'?b:b.slice().sort((x,y)=>burnRank(x)-burnRank(y));
+}
 // Open lines (bed mm) thickened to `w` mm wide with round ends and joins, merged where they overlap: closed outlines.
 function thickenLines(lines,w){
   const co=new ClipperLib.ClipperOffset(2,0.01*CL); co.AddPaths(lines.map(clIn),ClipperLib.JoinType.jtRound,ClipperLib.EndType.etOpenRound);
@@ -194,10 +201,9 @@ function generateGcode(objects,s){
   const g0=(nx,ny)=>{const dt=Math.hypot(nx-x,ny-y)/RAPID; t+=dt; pendT=dt*60; x=nx;y=ny; push(`G0 X${f3(nx)} Y${f3(ny)}`)};
   const g1=(nx,ny,S,F)=>{const dt=Math.hypot(nx-x,ny-y)/F; t+=dt; pendT=dt*60; let l=`G1 X${f3(nx)} Y${f3(ny)}`;
     if(S!==lastS){l+=` S${S}`;lastS=S} if(F!==lastF){l+=` F${F}`;lastF=F} x=nx;y=ny; push(l)};
-  const rank=o=>o.type==='image'?0:o.mode==='fill'?1:2; // engrave first, cut last so parts don't drop early
   const tabCache=new Map();
   const byId=new Map(objects.map(o=>[o.id,o])), clipOf=o=>o.clipId!=null?byId.get(o.clipId):null;
-  const sorted=objects.filter(o=>!o.reference&&!o.maskOnly&&!o.hidden).sort((a,b)=>rank(a)-rank(b));
+  const sorted=burnSequence(objects,s.burnOrder);
   for(const o of sorted){
     push(`; --- ${o.name}${o.presetLabel?` [${o.presetLabel}]`:''} (${o.type==='image'?'image':o.mode}) speed ${o.speed} power ${o.power}% passes ${o.passes}`);
     const passTag=pass=>o.passes>1?`, pass ${pass+1}/${o.passes}`:'';

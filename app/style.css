@@ -182,3 +182,8 @@ select.picker{max-width:200px}
 .platetab .x{font-style:normal;color:var(--muted);padding:0 2px}
 .platetab .x:hover{color:var(--err,#f66)}
 .platetab.add{padding:4px 9px}
+.obj .ord{min-width:16px;font-size:10px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.obj.dropbefore{box-shadow:inset 0 2px 0 var(--accent)}
+.obj.dropafter{box-shadow:inset 0 -2px 0 var(--accent)}
+.obj[draggable=true]{cursor:grab}
+b.warn{color:#e8a33d;font-weight:600}
