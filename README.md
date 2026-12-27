@@ -120,8 +120,10 @@ encrypted. Don't expose the port to the internet.
 
 ### Layers and burn settings
 
-- **Line, Fill and Image** layers, each with its own speed, power and passes. Engraving (images and
-  fills) always burns before cutting (lines).
+- **Line, Fill and Image** layers, each with its own speed, power and passes.
+- **Burn order** (Job panel): *Engrave first* burns images, then fills, then lines, so parts are engraved
+  before they're cut free; *As listed* burns straight down the layer list. Drag layers in the list (or
+  Alt+↑/↓) to reorder them; the number beside each layer is its place in the burn. Saved with the project.
 - **Several layers at once**: with several selected, one card sets the preset, mode, speed, power,
   passes and interval for all of them; a field where they differ shows *mixed*.
 - **Fill** engraves each separate shape on its own, nearest first, so the head doesn't sweep across

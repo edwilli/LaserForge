@@ -42,7 +42,7 @@ test('Preview button: slider, play, travel toggle; editing or Esc closes it', as
   await expect(page.locator('.previewbar')).toBeVisible();
   // the whole job is shown to start with: the rectangle's top edge is burned
   await expect.poll(async () => orange(await pixel(page, 40, 60))).toBe(true);
-  const est = await page.locator('section:has(h3:text-is("Job")) .meta').first().innerText();
+  const est = await page.locator('section:has(h3:text-is("Job")) .meta.est').first().innerText();
   const total = (await page.locator('.pvtime').innerText()).split(' / ')[1];
   expect(est).toContain(total);   // same time as Estimate
   // back to the start: nothing burned yet
